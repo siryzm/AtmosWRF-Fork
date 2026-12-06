@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atmos-WRF Chase</title>
+<!-- Three.js for the detailed map (worldlink.js, world/world.js) -->
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+</script>
+<style>
+  :root { --bg: #0b0f14; --panel: rgba(12, 18, 26, .9); --line: #2a3644; --text: #e6edf3; --dim: #93a2b2; --accent: #4fc3ff; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px 'Segoe UI', system-ui, sans-serif; overflow: hidden; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  #view { image-rendering: auto; }
+  #hud { cursor: grab; }
+  .panel { position: fixed; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px 22px; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
+  #start { left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(420px, calc(100vw - 72px)); }
+  #start h1 { margin: 0 0 4px; font-size: 22px; }
+  #start p { margin: 0 0 16px; color: var(--dim); line-height: 1.45; }
+  label { display: block; margin: 10px 0 4px; color: var(--dim); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+  input, select, button { font: inherit; color: var(--text); background: #141c26; border: 1px solid var(--line); border-radius: 7px; padding: 7px 10px; }
+  input[type=text], select { width: 100%; box-sizing: border-box; }
+  input[type=color] { padding: 2px; width: 56px; height: 34px; }
+  .row { display: flex; gap: 12px; align-items: end; }
+  .row > div { flex: 1; }
+  button#go { margin-top: 18px; width: 100%; background: var(--accent); color: #04121c; font-weight: 700; border: 0; padding: 10px; cursor: pointer; }
+  #startMsg { color: #ffb347; margin-top: 10px; min-height: 1em; }
+  #help { right: 16px; top: 40px; width: 320px; font-size: 13px; line-height: 1.5; }
+  #help h2 { margin: 0 0 8px; font-size: 15px; }
+  #help table { border-collapse: collapse; width: 100%; }
+  #help td { padding: 2px 0; vertical-align: top; }
+  #help td:first-child { color: var(--accent); white-space: nowrap; padding-right: 12px; }
+  #help .q { display: grid; grid-template-columns: 1fr 1.6fr; gap: 6px 10px; margin-top: 6px; align-items: center; }
+  #help .q select { padding: 4px 6px; width: 100%; }
+  #help .q > span:has(input[type=range]) { display: flex; align-items: center; gap: 6px; }
+  #help .q input[type=range] { flex: 1; min-width: 0; }
+  #help output { display: inline-block; width: 40px; text-align: right; color: var(--dim); font-size: 12px; }
+  #help h3 { margin: 12px 0 2px; font-size: 12px; color: var(--dim); text-transform: uppercase; letter-spacing: .06em; }
+  #help { max-height: calc(100vh - 80px); overflow: auto; width: 340px; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 10px; }
+  .tabs button { cursor: pointer; padding: 5px 12px; }
+  .tabs button.on { background: var(--accent); color: #04121c; border-color: var(--accent); font-weight: 600; }
+  #menuBtn { position: fixed; right: 16px; top: 34px; cursor: pointer; padding: 4px 10px; font-size: 12px; background: rgba(12,18,26,.7); }
+  #visReset { margin-top: 12px; cursor: pointer; }
+  #menuX { position: absolute; right: 10px; top: 10px; width: 30px; height: 30px; padding: 0; font-size: 18px; line-height: 1; cursor: pointer; }
+  #help .tabs { padding-right: 40px; }
+  #multi .code { font: 700 34px Consolas, monospace; letter-spacing: .15em; color: var(--accent); margin: 8px 0; }
+  #multi p { color: var(--dim); margin: 6px 0; }
+  #multi b { color: var(--text); word-break: break-all; }
+  #multi label.chk { text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--text); }
+  .plist { list-style: none; padding: 0; margin: 4px 0; }
+  .plist li { padding: 3px 0; display: flex; gap: 6px; align-items: center; }
+  .plist button { margin-left: auto; padding: 2px 8px; font-size: 12px; cursor: pointer; }
+  #picker { position: fixed; inset: 0; z-index: 20; background: #0b0f14; }
+  #picker canvas { cursor: crosshair; }
+  #picker .pickBar { position: fixed; left: 50%; top: 16px; transform: translateX(-50%); display: flex; gap: 10px; align-items: center;
+                     background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; max-width: calc(100vw - 48px); flex-wrap: wrap; }
+  #picker .pickBar button { cursor: pointer; padding: 5px 12px; }
+  #pickMsg { color: var(--text); font-weight: 600; }
+  .hidden { display: none !important; }
+  body.cinema #menuBtn, body.cinema #help { visibility: hidden; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<canvas id="hud"></canvas>
+
+<div id="start" class="panel">
+  <h1>Chase mode</h1>
+  <p>Drive the real roads under the live run's storms. Pick a car: you start on a road ahead of the strongest storm or tornado.</p>
+  <label for="name">Your name</label>
+  <input id="name" type="text" maxlength="20" value="Chaser">
+  <div class="row">
+    <div>
+      <label for="vehicle">Vehicle</label>
+      <select id="vehicle">
+        <option value="suv">Chase SUV (AWD)</option>
+        <option value="sedan">Sedan (front-wheel drive)</option>
+        <option value="truck">Heavy pickup (big, heavy)</option>
+        <optgroup label="Mesonet probes">
+          <option value="p_suv">Probe 1: SUV (4WD)</option>
+          <option value="p_pickup">Probe 2: Pickup (4WD)</option>
+          <option value="p_sedan">Probe 3: Sedan (RWD)</option>
+          <option value="p_van">Probe 4: Minivan (FWD)</option>
+        </optgroup>
+      </select>
+    </div>
+    <div style="flex: 0 0 auto">
+      <label for="color">Colour</label>
+      <input id="color" type="color" value="#c41e24">
+    </div>
+  </div>
+  <label for="spawn">Where to start</label>
+  <select id="spawn">
+    <option value="ahead">Ahead of the storm (12 km, on its inflow side)</option>
+    <option value="close">Close to the tornado or storm (4 km)</option>
+    <option value="pick">Pick on the map</option>
+  </select>
+  <div id="codeRow" class="hidden">
+    <label for="code">Join code (from the host)</label>
+    <input id="code" type="text" inputmode="numeric" maxlength="12" placeholder="6 digits">
+  </div>
+  <button id="go">Drive</button>
+  <div id="startMsg"></div>
+</div>
+
+<div id="picker" class="hidden">
+  <canvas id="pickCv"></canvas>
+  <div class="pickBar">
+    <span id="pickMsg">Click where you want to start · wheel: zoom · drag: pan</span>
+    <button id="pickAuto">Ahead of the storm</button>
+    <button id="pickCancel">Cancel</button>
+  </div>
+</div>
+
+<button id="menuBtn" title="Controls and settings (H)">☰ Menu</button>
+<div id="help" class="panel hidden">
+  <button id="menuX" title="Close (H or Esc)">×</button>
+  <div class="tabs"><button data-tab="tabControls" class="on">Controls</button><button data-tab="tabSettings">Settings</button><button data-tab="tabMulti">Multiplayer</button></div>
+  <div id="tabMulti" class="hidden"><div id="multi"></div></div>
+  <div id="tabControls">
+  <table>
+    <tr><td>W / ↑</td><td>Throttle</td></tr>
+    <tr><td>S / ↓</td><td>Brake, then reverse once stopped</td></tr>
+    <tr><td>A D / ← →</td><td>Steer</td></tr>
+    <tr><td>Space</td><td>Handbrake</td></tr>
+    <tr><td>C</td><td>Camera: chase, hood, driver</td></tr>
+    <tr><td>Drag, wheel</td><td>Look around; chase-camera distance</td></tr>
+    <tr><td>R</td><td>Back onto the nearest road</td></tr>
+    <tr><td>M / Shift+M</td><td>Minimap range (6, 20, 60, 150 km) / big minimap</td></tr>
+    <tr><td>On the minimap</td><td>Wheel: zoom where you point · drag: pan · double-click or ⌖: back to the car</td></tr>
+    <tr><td>N</td><td>Sound on / off (volume in Settings)</td></tr>
+    <tr><td>G</td><td>Go somewhere else: pick a spot on the big map (or right-click the minimap)</td></tr>
+    <tr><td>F</td><td>Get out of the car (stopped) / back in (next to it). On foot: W A S D walk, Shift run, Space jump, drag or ← → to look, C: first person. Strong wind pushes you, knocks you down past ~40 m/s, and a tornado can lift you</td></tr>
+    <tr><td>O</td><td>Route to the nearest gas station (by road): a ribbon on the road, a line on the minimap, the next turn at the top. O again: off. Walk into the store (F, then through the door)</td></tr>
+    <tr><td>X</td><td>Mesonet probe cars: the amber light bar and hazards on / off (the roof anemometer turns into the wind over the car by itself)</td></tr>
+    <tr><td>L</td><td>Headlights: on, off, auto (auto: on from dusk and in heavy rain). Night falls with the model's clock: moon, stars, street lamps and lit windows in towns; lightning from the model's storms (flash rates from their graupel and ice), thunder after it</td></tr>
+    <tr><td>J / Shift+J</td><td>Mesonet probe: graphs of the model's air where you are (temperature, dew point, wind, gust, direction, pressure; logged every second) / save the log as CSV</td></tr>
+    <tr><td>K</td><td>Minimap radar: CREF, REF, VEL, SRV, CC, off (all products in Settings)</td></tr>
+    <tr><td>T / B</td><td>Traction control / ABS</td></tr>
+    <tr><td>U</td><td>mph / km/h</td></tr>
+    <tr><td>P / Shift+P</td><td>Photo (PNG, full size) / with the HUD</td></tr>
+    <tr><td>V</td><td>Cinematic view: hides all the GUI (speedo, minimap, labels, menu, messages). V again, H or Esc: back</td></tr>
+    <tr><td>H</td><td>This menu</td></tr>
+    <tr><td>Gamepad</td><td>RT/LT throttle/brake, left stick steer, A handbrake, Y camera, X reset, right stick look</td></tr>
+  </table>
+  </div>
+  <div id="tabSettings" class="hidden">
+    <h3>Storm (the 3-D view's cloud mode)</h3>
+    <div class="q">
+      <span title="How thick the cloud and rain look">Density</span><span><input data-k="density" type="range" min="0.05" max="1" step="0.05"><output></output></span>
+      <span title="How thick the rain, graupel and hail look, times the model's (0: hidden)">Rain</span><span><input data-k="rain" type="range" min="0" max="5" step="0.1"><output></output></span>
+      <span title="The cloud's small-scale structure the grid is too coarse for: ragged edges, billows, rain curtains">Detail</span><span><input data-k="detail" type="range" min="0" max="1" step="0.05"><output></output></span>
+      <span title="Dark cloud bases darker and sunlit towers brighter (1 = the 3-D view's look)">Cloud contrast</span><span><input data-k="contrast" type="range" min="0.8" max="2" step="0.05"><output></output></span>
+      <span title="Light the ground sends back up: sunlit fields round the storm lighting its base, the wall cloud and the funnel from below (0: none)">Ground bounce</span><span><input data-k="bounce" type="range" min="0" max="3" step="0.1"><output></output></span>
+      <span title="Light the cloud's own lumps and towers">Relief</span><span><input data-k="relief" type="range" min="0" max="1" step="0.05"><output></output></span>
+      <span title="How far you can see before the haze takes over">Visibility</span><span><input data-k="haze" type="range" min="30" max="600" step="10"><output></output></span>
+      <span title="How finely the picture steps through the tornado's nests (the model's finest grids, down to ~37 m): High shows a thin funnel best, Normal is lighter, Off steps at the box's ~340 m (fastest, but a funnel can vanish)">Tornado detail</span><select data-k="nestStep"><option value="1">High</option><option value="2">Normal</option><option value="0">Off</option></select>
+      <span title="The dust cloud at a tornado's base, where the model's wind near the ground passes about 100 mph: how thick it looks (0: none, 100 %: as the model's wind makes it)">Tornado dust</span><span><input data-k="tdust" type="range" min="0" max="2" step="0.1"><output></output></span>
+      <span title="Storms past the 100 km box round you, out to as far as the visibility lets you see (coarser the further they are; Off: the box's alone, lighter)">Far clouds</span><select data-k="far"><option value="on">On</option><option value="off">Off</option></select>
+    </div>
+    <h3>Ground</h3>
+    <div class="q">
+      <span title="Detailed: real terrain, aerial photos, roads with their lanes and markings, bridges, water, buildings, trees, grass and crops, roadside props and landmarks streamed in around you (Real Roads Drive's map; heavier). Basic: chase mode's own land cover, roads and buildings">Map</span><select data-k="map"><option value="detailed">Detailed</option><option value="basic">Basic</option></select>
+    </div>
+    <h3>Weather at the car</h3>
+    <div class="q">
+      <span title="The tornadoes marked: an arrow and label over each in the view, its dot and track on the minimap, the nearest one's distance and direction in the top-left. Off: find them by the radar, the warnings and your own eyes">Tornado markers</span><select data-k="markers"><option value="off">Off</option><option value="on">On</option></select>
+      <span title="Rain and snow falling round you, at the model's rain rate there; snow when the model's air at the ground is below about 1 °C, drifting in its wind">Rain and snow</span><select data-k="precip"><option value="on">On</option><option value="off">Off</option></select>
+      <span title="The model's lightning: the flashes lighting the cloud, the cloud-to-ground bolts, thunder, the strike marks on the minimap and the flash rate in the HUD">Lightning</span><select data-k="lightning"><option value="on">On</option><option value="off">Off</option></select>
+      <span title="The other chasers' names and distances over their cars and over them on foot">Player tags</span><select data-k="tags"><option value="on">On</option><option value="off">Off</option></select>
+      <span title="The engine, the tyres and road, the model's wind where you are, the rain (N: on / off)">Sound</span><span><input data-k="vol" type="range" min="0" max="1" step="0.05"><output></output></span>
+    </div>
+    <h3>Sun</h3>
+    <div class="q">
+      <span>Sun</span><select data-k="sunMode"><option value="model">Where it is at the model's clock</option><option value="manual">Set by hand</option></select>
+      <span>Direction</span><span><input data-k="sunAz" type="range" min="0" max="359" step="5"><output></output></span>
+      <span>Height</span><span><input data-k="sunH" type="range" min="3" max="75" step="1"><output></output></span>
+    </div>
+    <h3>Ground</h3>
+    <div class="q">
+      <span title="The picture on the ground around you; the roads are always drawn">Ground</span>
+      <select data-k="base"><option value="plain">Real land cover (WorldCover)</option><option value="sat">Satellite</option><option value="satlabels">Satellite + labels</option><option value="osm">OpenStreetMap</option><option value="osmdark">OpenStreetMap dark</option></select>
+    </div>
+    <h3>Minimap</h3>
+    <div class="q">
+      <span>Map</span>
+      <select data-k="mmBase"><option value="osmdark">OpenStreetMap dark</option><option value="osm">OpenStreetMap</option><option value="sat">Satellite</option><option value="satlabels">Satellite + labels</option><option value="none">None (just the roads)</option></select>
+      <span title="Any of the viewer's products from the newest radar frame (K steps through a few)">Radar</span><select data-k="mmProduct"></select>
+      <span title="For the radar's own sweeps (REF, VEL, SRV ...)">Radar site</span><select data-k="mmSite"><option value="nearest">Nearest to me</option></select>
+      <span>Radar opacity</span><span><input data-k="mmOpacity" type="range" min="0.2" max="1" step="0.05"><output></output></span>
+      <span>Darken map</span><span><input data-k="mmDim" type="range" min="0" max="0.7" step="0.05"><output></output></span>
+      <span>Size</span><select data-k="mmBig"><option value="small">Small</option><option value="big">Big (Shift+M)</option></select>
+    </div>
+    <h3>Quality</h3>
+    <div class="q">
+      <span title="Trees where the real land has them, made on this computer">Trees</span>
+      <select data-k="trees"><option value="full">Full (70 000)</option><option value="light">Light (25 000)</option><option value="off">Off</option></select>
+      <span>Render scale</span>
+      <select data-k="scale"><option value="0.5">50 %</option><option value="0.66">66 %</option><option value="0.75">75 %</option><option value="0.9">90 %</option><option value="1">100 %</option></select>
+      <span>Cloud smoothing</span>
+      <select data-k="tricubic"><option value="1">Smooth (tricubic)</option><option value="0">Fast</option></select>
+      <span>Frame blending</span>
+      <select data-k="blend"><option value="0">Off</option><option value="0.3">Light</option><option value="0.55">Strong</option></select>
+    </div>
+    <button id="visReset">Defaults</button>
+  </div>
+</div>
+
+<script src="/static/js/colors.js"></script>
+<script src="/static/js/volume.js"></script>
+<script src="/static/js/landscape.js"></script>
+<script src="/static/js/chase/carphys.js"></script>
+<script src="/static/js/chase/carmesh.js"></script>
+<script src="/static/js/chase/walker.js"></script>
+<script src="/static/js/chase/roads.js"></script>
+<script src="/static/js/chase/scenery.js"></script>
+<script src="/static/js/chase/stations.js"></script>
+<script src="/static/js/chase/lights.js"></script>
+<script src="/static/js/chase/lightning.js"></script>
+<script src="/static/js/chase/mesonet.js"></script>
+<script src="/static/js/chase/damage.js"></script>
+<script src="/static/js/chase/net.js"></script>
+<script src="/static/js/chase/minimap.js"></script>
+<script src="/static/js/chase/probes.js"></script>
+<script src="/static/js/chase/render.js"></script>
+<script src="/static/js/chase/worldlink.js"></script>
+<script src="/static/js/chase/sound.js"></script>
+<script src="/static/js/chase/game.js"></script>
+</body>
+</html>
