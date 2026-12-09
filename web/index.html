@@ -542,6 +542,14 @@
       <div class="row"><button id="toolDow" class="tool" title="Park the DOW anywhere on the map: X band (3.2 cm), a 0.93-degree beam, dual pol, 0.5-degree radials, 12 tilts from 0.5 to 16 degrees every ~1.5 min out to 60 km, velocities unfolded by dual PRF (no attenuation). Pick it up with its button in the list above">Deploy the DOW (click the map)</button></div>
       <div class="row checks"><label title="GR2Analyst places a radar from its own site list (radars.gis), not from the data, and reads that list when it starts: each deployment writes the DOW's spot there (one Windows permission prompt). Restart GR2Analyst afterwards to see the DOW at its new spot"><input id="dowGr2" type="checkbox" checked> Put each spot in GR2Analyst's site list</label></div>
       <p class="hint">In GR2Analyst pick DOW6 / DOW7 / DOW8 from the polling feed's sites. After each deployment restart GR2Analyst (it reads the spot once, when it starts); the feed then lists only that deployment's volumes.</p>
+      <h3>Placed METARs</h3>
+      <div class="row grid2">
+        <label title="3-5 letters or digits, not a real airport's ID. Left as it is, the next free XM01, XM02, ...">ID <input id="metarId" type="text" maxlength="5" value="XM01"></label>
+        <label title="Shown on the station's card and in GR2Analyst's hover (optional)">Name <input id="metarName" type="text" maxlength="60" placeholder="Placed station"></label>
+      </div>
+      <div class="row"><button id="toolMetar" class="tool" title="Put a METAR station anywhere on the map: observed every 10 model minutes exactly like the real ASOS airports (wind, gusts, peak wind, temperature, dewpoint, pressure, visibility, thunder, sky), always on wherever it is. Placed during a run it reports from the next observation; it is kept with the setup for the next runs">Place a METAR (click the map)</button></div>
+      <div id="metarSiteList" class="list"></div>
+      <p class="hint">Placed stations show on the map (an orange diamond, with the station plot from the first observation on) and in the METARs placefile with the real ones.</p>
       <h3>Phone remote</h3>
       <div class="row checks"><label title="Watch the run from a phone or tablet on this network (or over a VPN such as Tailscale when away): the radar picture, status, tornadoes, warnings and log; with the control PIN also pause, resume and stop. Other devices get nothing without a PIN"><input id="rmOn" type="checkbox"> Let phones and tablets connect</label></div>
       <div class="row grid2">

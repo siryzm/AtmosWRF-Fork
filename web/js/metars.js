@@ -74,7 +74,8 @@ const Metar = (() => {
     const W = g.canvas.width, H = g.canvas.height;
     // thin the plots out when zoomed out: one per ~46 px cell, stations in or near storms first
     const taken = new Set();
-    const list = data.stations.slice().sort((a, b) => (b.wx ? 1 : 0) - (a.wx ? 1 : 0) || b.kt - a.kt);
+    const list = data.stations.slice().sort((a, b) => (b.placed ? 1 : 0) - (a.placed ? 1 : 0) ||
+      (b.wx ? 1 : 0) - (a.wx ? 1 : 0) || b.kt - a.kt);           // placed stations always show
     g.save();
     g.lineCap = 'round'; g.lineJoin = 'round';
     g.font = 'bold 11px Segoe UI'; g.textBaseline = 'middle';
@@ -82,13 +83,14 @@ const Metar = (() => {
       const [x, y] = m.toScreen(s.x / 1000, s.y / 1000);
       if (x < -30 || y < -30 || x > W + 30 || y > H + 30) continue;
       const cell = Math.floor(x / 46) + ',' + Math.floor(y / 46);
-      if (taken.has(cell)) continue;
+      if (taken.has(cell) && !s.placed) continue;
       taken.add(cell);
       s._sx = x; s._sy = y;
       g.strokeStyle = 'rgba(0,0,0,.75)'; g.fillStyle = 'rgba(0,0,0,.75)'; g.lineWidth = 3.6;
       barb(g, x, y, s.dir, s.kt);
       g.strokeStyle = '#fff'; g.fillStyle = '#fff'; g.lineWidth = 1.5;
       barb(g, x, y, s.dir, s.kt);
+      if (s.placed) g.fillStyle = '#ff9f43';
       g.beginPath(); g.arc(x, y, 2.6, 0, 7); g.fill();
       const txt = (str, tx, ty, col, align) => {
         g.textAlign = align;

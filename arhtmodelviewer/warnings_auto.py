@@ -73,6 +73,7 @@ PERSIST = {"SPS": 3, "SVR": 3, "TOR": 2}        # looks in a row (minutes) befor
 SPS_MAX_MPH, SPS_MAX_HAIL = 55.0, 0.75          # what a special weather statement can say (below severe)
 VORTEX_R = 3000.0           # m: winds this close to a tornado or strong near-ground vortex are the TOR's, not a gust
 VORTEX_VROT = 25.0          # m/s of low-level Vrot: a near-ground vortex (tornado-strength rotation), detected or not
+HAIL_SEP = 10000.0          # m: hail icons closer than this are one hail core (the biggest MESH is kept)
 PLACEFILE_TEXT = True       # GR2Analyst: the full WarnGen text as each polygon's hover label (warntext.py)
 TITLES = {"SPS": "SPECIAL WEATHER STATEMENT", "SVR": "SEVERE THUNDERSTORM WARNING", "TOR": "TORNADO WARNING"}
 
@@ -481,12 +482,17 @@ class WarningCenter:
         """The hail detections of the storms looked at in the last 3 minutes (km, like the warnings' polygons):
         the map's and GR2Analyst's hail icons.  Only storms with a 10 %+ POH."""
         t = self._last if t is None else t
+        recent = sorted((h for h in self.hail.values() if t - h["t"] <= 180.0 and h["poh"] >= 10.0),
+                        key=lambda h: (-h["mesh"], -h["posh"], -h["poh"]))
+        kept = []
+        for h in recent:            # one icon per hail core: split / overlapping storm tracks share theirs (HAIL_SEP)
+            if all(math.hypot(h["x"] - k["x"], h["y"] - k["y"]) >= HAIL_SEP for k in kept):
+                kept.append(h)
         return [dict(storm=h["storm"], x=round(h["x"] / 1000, 2), y=round(h["y"] / 1000, 2), poh=h["poh"],
-                     posh=h["posh"], mesh=round(h["mesh"], 2))
-                for h in self.hail.values() if t - h["t"] <= 180.0 and h["poh"] >= 10.0]
+                     posh=h["posh"], mesh=round(h["mesh"], 2)) for h in kept]
 
     def hail_placefile(self, proj, refresh: int = 15) -> str:
-        """GRLevelX placefile: the HDA's hail icons -- an inverted triangle at each hail cell, outlined below 50 %
+        """GRLevelX placefile: the HDA's hail icons -- an upright triangle (flat side over the MESH) at each hail cell, outlined below 50 %
         POSH and filled from 50 %, sized by MESH, with POH / POSH / MESH on hover, as GR2Analyst draws its own."""
         lines = ["; Atmos-WRF: hail detection (POH, POSH, MESH; hailcalc.py)", "Title: Atmos-WRF hail",
                  f"RefreshSeconds: {int(refresh)}", "Threshold: 999", 'Font: 1, 12, 1, "Arial"']
@@ -495,7 +501,7 @@ class WarningCenter:
             r = 2.0 + 1.6 * min(h["mesh"], 4.0)                     # km: the triangle's half width
             dlat = r / 111.0
             dlon = r / (111.0 * max(np.cos(np.radians(lat)), 0.2))
-            pts = [(lat + 0.6 * dlat, lon - dlon), (lat + 0.6 * dlat, lon + dlon), (lat - dlat, lon)]
+            pts = [(lat - 0.6 * dlat, lon - dlon), (lat - 0.6 * dlat, lon + dlon), (lat + dlat, lon)]
             label = (f"Hail - storm {h['storm']}\\nPOH {h['poh']:.0f}%  POSH {h['posh']:.0f}%\\n"
                      f"MESH {h['mesh']:.2f} in")
             col = "0 255 0" if h["posh"] >= 50 else "255 255 255"
@@ -513,7 +519,7 @@ class WarningCenter:
             lines += [f"{a:.4f},{b:.4f}" for a, b in pts + pts[:1]]
             lines.append("End:")
             if h["mesh"] >= 0.5:
-                lines.append(f'Text: {lat - 1.6 * dlat:.4f},{lon:.4f}, 1, "{h["mesh"]:.2f}"')
+                lines.append(f'Text: {lat - 0.6 * dlat - 1.4 / 111.0:.4f},{lon:.4f}, 1, "{h["mesh"]:.2f}"')
         return "\n".join(lines) + "\n"
 
     def text_of(self, wid: int) -> str | None:

@@ -16,6 +16,9 @@ column at its own height.
 
 The page draws them (/api/metars, /api/metar) and GR2Analyst / Supercell-Wx read /poll/metars.txt, whose
 wind barbs come from one icon sheet drawn here (/poll/metar-barbs.png).
+
+Placed stations (the Radar tab's "Place a METAR", settings["metar_sites"]): the user's own sites, anywhere on the
+map, observed exactly like the real ones; they always take part (no radar / patch reach needed).
 """
 from __future__ import annotations
 
@@ -133,6 +136,59 @@ class MetarNet:
         self.next_obs = None
         self.version = 0
         self._fields = None
+        self.custom: list = []         # the placed stations: {"id", "name", "lat", "lon"}
+        self._S = None                 # stations() with the placed ones after the real ones (table)
+
+    # ------------------------------------------------------------ placed stations
+    def table(self) -> dict:
+        """The real METAR sites followed by the placed ones (same layout as stations(), plus n_real)."""
+        if self._S is None:
+            S = stations()
+            c = self.custom
+            self._S = {"icao": S["icao"] + [q["id"] for q in c],
+                       "name": S["name"] + [q["name"] for q in c],
+                       "country": S["country"] + ["US"] * len(c),
+                       "lat": np.concatenate([S["lat"], np.array([q["lat"] for q in c], float)]),
+                       "lon": np.concatenate([S["lon"], np.array([q["lon"] for q in c], float)]),
+                       "elev": np.concatenate([S["elev"], np.full(len(c), np.nan)]),
+                       "n_real": len(S["icao"])}
+        return self._S
+
+    def placed(self, s) -> bool:
+        return s.i >= self.table()["n_real"]
+
+    def set_custom(self, sites) -> None:
+        """The placed stations now (the whole list): new ones join at once, moved or removed ones start over / go."""
+        real = set(stations()["icao"])
+        clean, seen = [], set()
+        for q in sites or []:
+            try:
+                sid = "".join(ch for ch in str(q.get("id", "")).upper() if ch.isalnum())[:5]
+                lat, lon = float(q["lat"]), float(q["lon"])
+            except Exception:
+                continue
+            if len(sid) < 3 or sid in real or sid in seen or not (-90 <= lat <= 90 and -180 <= lon <= 180):
+                continue
+            seen.add(sid)
+            name = str(q.get("name") or "").strip()[:60] or "Placed station"
+            clean.append({"id": sid, "name": name, "lat": round(lat, 5), "lon": round(lon, 5)})
+        old = {q["id"]: q for q in self.custom}
+        new = {q["id"]: q for q in clean}
+        gone = {k for k, q in old.items() if k not in new or (q["lat"], q["lon"]) != (new[k]["lat"], new[k]["lon"])}
+        self.custom, self._S = clean, None
+        for k in gone:                              # removed, or moved: a new station there
+            self.st.pop(k, None)
+        if gone:
+            self.snaps = [(tt, [o for o in obs if o["icao"] not in gone]) for tt, obs in self.snaps]
+        idx = {k: i for i, k in enumerate(self.table()["icao"])}
+        for k, s in self.st.items():                # the placed ones' rows may have shifted
+            s.i = idx[k]
+        if self.next_obs is not None and getattr(self.sim, "proj", None) is not None:
+            try:
+                self._refresh_stations()
+            except Exception:
+                pass
+        self.version += 1
 
     def _north(self, s) -> float:
         """Degrees true north lies clockwise of the model grid's north at station ``s``: the model's winds are along its
@@ -151,7 +207,7 @@ class MetarNet:
     # ------------------------------------------------------------ which stations
     def _reach(self):
         """The stations near the run now: within RADAR_REACH of a radar or PATCH_REACH of a patch."""
-        sim, S = self.sim, stations()
+        sim, S = self.sim, self.table()
         X, Y = sim.proj.fwd(S["lat"], S["lon"])
         X, Y = np.asarray(X, float), np.asarray(Y, float)
         keep = np.zeros(len(X), bool)
@@ -163,15 +219,18 @@ class MetarNet:
             dx = np.maximum(np.maximum(m["x0"] - X, X - m["x1"]), 0.0)
             dy = np.maximum(np.maximum(m["y0"] - Y, Y - m["y1"]), 0.0)
             keep |= np.hypot(dx, dy) <= PATCH_REACH
+        nr = S["n_real"]
+        keep[nr:] = False
         idx = np.nonzero(keep)[0]
         if len(idx) > MAX_ACTIVE:
             cx, cy = np.mean([r.x for r in sim.radars] or [0.0]), np.mean([r.y for r in sim.radars] or [0.0])
             idx = idx[np.argsort(np.hypot(X[idx] - cx, Y[idx] - cy))[:MAX_ACTIVE]]
+        idx = np.concatenate([idx, np.arange(nr, len(X))]).astype(int)    # the placed ones always take part
         return idx, X, Y
 
     def _refresh_stations(self) -> None:
         idx, X, Y = self._reach()
-        S, env = stations(), self.sim.env
+        S, env = self.table(), self.sim.env
         new = [i for i in idx if S["icao"][i] not in self.st]
         if new:
             nx, ny = X[new], Y[new]
@@ -548,7 +607,7 @@ class MetarNet:
 
     def to_json(self, t: float | None = None) -> dict:
         snap = self.snapshot(t)
-        S = stations()
+        S = self.table()
         if snap is None:
             return {"t": None, "stations": []}
         out = []
@@ -557,6 +616,7 @@ class MetarNet:
             if s is None:
                 continue
             out.append({"icao": o["icao"], "name": S["name"][s.i], "us": S["country"][s.i] == "US", "x": s.x, "y": s.y,
+                        "placed": self.placed(s),
                         "dir": o["dir"], "kt": o["kt"], "gust": o["gust"], "t_c": o["t_c"], "td_c": o["td_c"],
                         "wx": o["wx"], "sky": o["sky"][0][0] if o["sky"] else "CLR"})
         return {"t": snap[0], "stations": out}
@@ -565,14 +625,15 @@ class MetarNet:
         s = self.st.get(icao)
         if s is None:
             return None
-        S = stations()
+        S = self.table()
         tt = 1e18 if t is None else t + 1.0
         hist = [o for o in list(s.hist) if o["t"] <= tt]
         if not hist:
             return None
         best = max(hist, key=lambda o: o["best"][0])["best"]
         return {"icao": icao, "name": S["name"][s.i], "lat": float(S["lat"][s.i]), "lon": float(S["lon"][s.i]),
-                "elev": float(S["elev"][s.i]), "us": S["country"][s.i] == "US", "model_ground": float(self.sim.env.sounding.zsfc) + s.hg,
+                "elev": float(self.sim.env.sounding.zsfc) + s.hg if self.placed(s) else float(S["elev"][s.i]),
+                "placed": self.placed(s), "us": S["country"][s.i] == "US", "model_ground": float(self.sim.env.sounding.zsfc) + s.hg,
                 "start_ms": self.sim.start_ms, "latest": hist[-1], "history": hist[::-1][:36], "best": best}
 
     def placefile(self, icon_url: str, refresh: int = 10) -> str:
@@ -580,7 +641,7 @@ class MetarNet:
         lines = _header(icon_url, refresh)
         if snap is None:
             return "\n".join(lines) + "\n"
-        S = stations()
+        S = self.table()
         for o in snap[1]:
             s = self.st.get(o["icao"])
             if s is None:
@@ -588,6 +649,8 @@ class MetarNet:
             us = S["country"][s.i] == "US"
             f = (lambda c: c * 9.0 / 5.0 + 32.0) if us else (lambda c: c)
             hover = o["metar"].replace('"', "'") + "\\n" + S["name"][s.i].replace('"', "'")
+            if self.placed(s):
+                hover += " (placed)"
             if o["best"][0] >= 1:
                 hover += f"\\nRun-max gust {o['best'][0]:.0f} kt"
             k = 1 if o["kt"] == 0 and not o["gust"] else min(2 + int(round(o["kt"] / 5.0)), N_ICONS)

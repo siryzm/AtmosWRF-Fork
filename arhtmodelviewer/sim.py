@@ -516,6 +516,7 @@ class Simulation:
         self.warnings = WarningCenter(self)     # SPS / SVR / TOR polygons on the storms (warnings_auto.py)
         from .metars import MetarNet
         self.metars = MetarNet(self)            # METARs at the real ASOS sites around the run (metars.py)
+        self.metars.set_custom(s.get("metar_sites") or [])     # ... and the user's placed stations
         self._tor_radar: dict = {}              # id -> the radar's latest Vrot / CC at it (_sample_tornadoes)
         self.start_ms = _epoch_ms(s["start_time"])
         m = s["map"]
@@ -959,7 +960,7 @@ class Simulation:
     # for the next run)
     SETTINGS_COMMANDS = ("add_radar", "remove_radar", "plan_nudger", "remove_nudger_plan", "add_boundary",
                          "update_boundary", "remove_boundary", "set_auto", "set_low", "speed", "frame_interval",
-                         "radar_refine", "grid_motion", "cyclone_nest")
+                         "radar_refine", "grid_motion", "cyclone_nest", "metar_sites")
 
     def _handle(self, name, kw):
         if name == "add_storm":
@@ -970,6 +971,9 @@ class Simulation:
             icao = str(kw.get("icao", "")).upper()
             self.radars = [r for r in self.radars if r.icao != icao]
             self.settings["radars"] = [r for r in self.settings.get("radars", []) if r.get("icao", "").upper() != icao]
+        elif name == "metar_sites":
+            self.metars.set_custom(kw.get("sites") or [])
+            self.settings["metar_sites"] = list(self.metars.custom)
         elif name == "add_zone":
             self._add_zone(kw)
         elif name == "add_cyclone":

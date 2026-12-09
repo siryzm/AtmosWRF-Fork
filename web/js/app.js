@@ -1353,6 +1353,7 @@ function drawOverlay(g, m) {
     g.strokeStyle = dow ? 'rgba(242,184,75,.35)' : 'rgba(160,190,230,.25)'; g.lineWidth = 1;
     for (const rk of dow ? [30, 60] : [100, 230]) { g.beginPath(); g.arc(x, y, rk * m.scale, 0, 7); g.stroke(); }
   }
+  drawPlacedMetars(g, m);
   // storm starts (not the latch pushes, nor the seed vortices: the cyclones draw their own L)
   const starts = live && live.starts ? live.starts.filter(s => s.why !== 'latch' && s.why !== 'thermal' && s.kind !== 'vortex') : S.setup.storms;
   for (const s of $('showStarts').checked ? starts : []) {
@@ -1545,15 +1546,17 @@ function setTool(t) {
   map.tool = S.tool;
   if (S.tool !== 'front') Fronts.cancelDraft();
   if (S.tool !== 'domshape') S.shapeDraft = null;
+  if (S.tool !== 'metar') S.metarMove = null;
   for (const [id, name] of [['toolStorm', 'storm'], ['toolZone', 'zone'], ['toolRadar', 'radar'], ['pickCenter', 'center'],
                             ['toolFront', 'front'], ['toolFire', 'fire'], ['toolBrush', 'brush'], ['ndSend', 'nudger'],
-                            ['synSndTool', 'synsnd'], ['synDomainTool', 'fire'], ['toolLow', 'tclow'], ['toolVolume', 'volume'], ['toolTornado', 'tornado'], ['toolMove', 'move'], ['toolDow', 'dow'], ['toolPocket', 'pocket'], ['toolDomShape', 'domshape']]) {
+                            ['synSndTool', 'synsnd'], ['synDomainTool', 'fire'], ['toolLow', 'tclow'], ['toolVolume', 'volume'], ['toolTornado', 'tornado'], ['toolMove', 'move'], ['toolDow', 'dow'], ['toolMetar', 'metar'], ['toolPocket', 'pocket'], ['toolDomShape', 'domshape']]) {
     $(id).classList.toggle('on', S.tool === name);
   }
   $('map').classList.toggle('crosshair', S.tool !== 'pan');
   const hints = { storm: 'Click to start a storm', zone: 'Drag a rectangle for random storm starts',
     nudger: 'Click a storm (its updraft is circled) to send a nudger at it',
     radar: 'Click near a radar site to add it', dow: 'Click where the DOW parks',
+    metar: 'Click where the METAR station goes',
     center: 'Click the new map center (before launching a run)',
     front: 'Click points along the boundary — double-click or Enter to finish, Esc to cancel',
     fire: 'Drag a rectangle: new storms only fire inside it',
@@ -1622,6 +1625,9 @@ async function onMapClick(x, y) {
   } else if (S.tool === 'dow') {
     setTool('pan');
     await deployDow(x, y);
+  } else if (S.tool === 'metar') {
+    setTool('pan');
+    await placeMetar(x, y);
   } else if (S.tool === 'center') {
     if (runActive()) { alert('Stop the run before moving the map.'); return; }
     const [lat, lon] = map.inv(x, y);
@@ -1682,12 +1688,12 @@ function drawWarnings(g, m, list) {
   }
 }
 
-// hail icons: an inverted triangle per hail cell (POH 10 %+), sized by MESH, outlined below 50 % POSH and filled
-// green from it, MESH under it, as GR2Analyst draws the NEXRAD hail detections
+// hail icons: a triangle per hail core (POH 10 %+), flat side down over its MESH, sized by MESH, outlined below
+// 50 % POSH and filled green from it (GR2Analyst's NEXRAD hail detections, turned over)
 function hailTriangle(m, h) {
   const [cx, cy] = m.toScreen(h.x, h.y);
   const r = 6 + 3.5 * Math.min(h.mesh, 4);
-  return [[cx - r, cy - 0.6 * r], [cx + r, cy - 0.6 * r], [cx, cy + r]];
+  return [[cx - r, cy + 0.6 * r], [cx + r, cy + 0.6 * r], [cx, cy - r]];
 }
 function drawHail(g, m, list) {
   for (const h of list) {
@@ -1699,8 +1705,8 @@ function drawHail(g, m, list) {
     g.strokeStyle = h.posh >= 50 ? '#00ff00' : '#ffffff'; g.lineWidth = 2; g.stroke();
     if (h.mesh >= 0.5) {
       g.font = 'bold 11px Segoe UI'; g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = '#000';
-      const [x, y] = pts[2];
-      g.strokeText(h.mesh.toFixed(2), x, y + 13); g.fillStyle = '#fff'; g.fillText(h.mesh.toFixed(2), x, y + 13);
+      const x = (pts[0][0] + pts[1][0]) / 2, y = pts[0][1];          // under the flat side
+      g.strokeText(h.mesh.toFixed(2), x, y + 12); g.fillStyle = '#fff'; g.fillText(h.mesh.toFixed(2), x, y + 12);
     }
     g.restore();
   }
@@ -1906,6 +1912,52 @@ async function deployDow(x, y) {
   setTimeout(() => { if (S.tool === 'pan') hint.classList.add('hidden'); }, 12000);
 }
 
+// placed METAR stations (metars.py MetarNet.set_custom): the setup's metar_sites, observed like the real airports
+const metarSites = () => (S.setup.metar_sites = S.setup.metar_sites || []);
+function nextMetarId() {
+  const used = new Set(metarSites().map(q => q.id));
+  for (let i = 1; i < 100; i++) { const id = 'XM' + String(i).padStart(2, '0'); if (!used.has(id)) return id; }
+  return 'XM99';
+}
+async function pushMetarSites() {
+  if (runActive()) { try { await api('/api/run/metar_sites', { sites: metarSites() }); } catch (e) { alert('METAR stations: ' + e.message); } }
+  renderMetarSites(); map.redraw();
+}
+async function placeMetar(x, y) {
+  const [lat, lon] = map.inv(x, y);
+  const spot = { lat: +lat.toFixed(5), lon: +lon.toFixed(5) };
+  if (S.metarMove) {                                   // "Move": the same station, somewhere else
+    const q = metarSites().find(q => q.id === S.metarMove);
+    S.metarMove = null;
+    if (q) Object.assign(q, spot);
+  } else {
+    let id = ($('metarId').value || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
+    if (id.length < 3 || metarSites().some(q => q.id === id)) id = nextMetarId();
+    metarSites().push({ id, name: ($('metarName').value || '').trim() || 'Placed station', ...spot });
+    $('metarName').value = '';
+    $('metarId').value = nextMetarId();
+  }
+  await pushMetarSites();
+}
+function renderMetarSites() {
+  if (!$('metarSiteList')) return;
+  setHTML('metarSiteList', metarSites().map(q => `<div class="item"><div><b>${q.id}</b> <span class="meta">${q.name} · ` +
+    `${(+q.lat).toFixed(3)}, ${(+q.lon).toFixed(3)}</span></div><div><button data-metarmove="${q.id}">Move</button> ` +
+    `<button data-metarsite="${q.id}">Remove</button></div></div>`).join('') || '<div class="hint">No placed stations.</div>');
+  if (!$('metarId').value || metarSites().some(q => q.id === $('metarId').value.toUpperCase())) $('metarId').value = nextMetarId();
+}
+function drawPlacedMetars(g, m) {
+  if (!$('showMetars').checked) return;
+  g.save(); g.font = 'bold 11px Segoe UI'; g.lineWidth = 1.5;
+  for (const q of metarSites()) {
+    const [x, y] = m.toScreen(...map.fwd(q.lat, q.lon));
+    g.strokeStyle = S.metarMove === q.id ? '#ffffff' : '#ff9f43';
+    g.beginPath(); g.moveTo(x, y - 6); g.lineTo(x + 6, y); g.lineTo(x, y + 6); g.lineTo(x - 6, y); g.closePath(); g.stroke();
+    g.fillStyle = '#ff9f43'; g.fillText(q.id, x + 8, y - 8);
+  }
+  g.restore();
+}
+
 // ------------------------------------------------------------------ lists / log
 // the Radar tab's era: a 1990s WSR-88D scans VCP 11 or 21 without SAILS (TDWRs and international radars have none)
 function radarEraUI() {
@@ -1919,6 +1971,7 @@ function radarEraUI() {
 }
 
 function renderLists() {
+  renderMetarSites();
   const run = runActive() ? S.run : null;
   const radars = run ? run.radars : S.setup.radars;
   const every = r => { const m = r.volume_min ?? 2.5; return m > 0 ? ` · every ${m < 1 ? Math.round(m * 60) + ' s' : m + ' min'}` : ''; };
@@ -2121,6 +2174,7 @@ function bindUI() {
   };
   $('toolRadar').onclick = () => setTool('radar');
   $('toolDow').onclick = () => setTool('dow');
+  $('toolMetar').onclick = () => { S.metarMove = null; setTool('metar'); };
   // the phone remote (remote.py): its switch, PINs and addresses
   const rmShow = d => { $('rmOn').checked = !!d.on; $('rmWatch').value = d.watch_pin; $('rmControl').value = d.control_pin;
     $('rmUrl').textContent = (d.urls || []).join('  or  '); };
@@ -2259,6 +2313,13 @@ function bindUI() {
       if (runActive()) await api('/api/run/radar/remove', { icao });
       S.setup.radars = S.setup.radars.filter(r => r.icao !== icao);       // the next run's too
       renderLists(); fillRadarSelect();
+    } else if (b.dataset.metarsite) {
+      S.setup.metar_sites = metarSites().filter(q => q.id !== b.dataset.metarsite);
+      await pushMetarSites();
+    } else if (b.dataset.metarmove) {
+      if (S.tool !== 'metar') setTool('metar');
+      S.metarMove = b.dataset.metarmove; map.redraw();
+      $('toolhint').textContent = `Click where ${b.dataset.metarmove} moves to`;
     } else if (b.dataset.storm !== undefined) {
       S.setup.storms.splice(+b.dataset.storm, 1); renderLists(); map.redraw();
     } else if (b.dataset.ndplan !== undefined) {

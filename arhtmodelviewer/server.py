@@ -1389,6 +1389,8 @@ class Handler(BaseHTTPRequestHandler):
                 sim.command("cyclone_nest", **body)
             elif path == "/api/run/radar":
                 sim.command("add_radar", **body)
+            elif path == "/api/run/metar_sites":
+                sim.command("metar_sites", **body)
             elif path == "/api/run/radar/remove":
                 sim.command("remove_radar", **body)
             elif path == "/api/run/zone":
