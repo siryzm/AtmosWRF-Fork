@@ -138,12 +138,18 @@ DEFAULT_PALETTES.kdp = { units: '°/km', stops: [
   { v: 8.5, c: [255, 255, 255, 255] },
 ] };
 
+DEFAULT_PALETTES.posh = { units: '%', stops: [
+  { v: 0, c: [0, 0, 0, 0] }, { v: 10, c: [60, 120, 200, 150] }, { v: 20, c: [40, 170, 230, 255] },
+  { v: 30, c: [40, 200, 90, 255] }, { v: 50, c: [245, 235, 40, 255] }, { v: 70, c: [245, 140, 30, 255] },
+  { v: 90, c: [230, 30, 30, 255] }, { v: 100, c: [240, 90, 240, 255] },
+] };
+
 // which default palette each product uses
 const PRODUCT_PALETTE = {
   cref: 'dbz', ref1km: 'dbz', reflow: 'dbz', REF: 'dbz', VEL: 'vel', SRV: 'vel', SW: 'sw', ZDR: 'zdr', RHO: 'cc',
   thp: 'thp', wmax: 'w', uh25: 'uh', wspd: 'wspd', vort: 'vort', rain: 'rain', uhtrack: 'uh', windtrack: 'wspd',
   ir: 'ir', sst: 'sst', slp: 'slp', wind10: 'hwind', efswath: 'ef',
-  mesh: 'mesh', vil: 'vil', et: 'et', kdp: 'kdp',
+  mesh: 'mesh', vil: 'vil', et: 'et', kdp: 'kdp', posh: 'posh',
 };
 // GR palette "Product:" keys that fit each family
 const PAL_FAMILY = { dbz: ['BR', 'REF', 'DBZ', 'CR'], vel: ['BV', 'SRV', 'VEL', 'SR'], zdr: ['ZDR'], cc: ['CC', 'RHO'], sw: ['SW'],

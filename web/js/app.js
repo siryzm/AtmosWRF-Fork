@@ -23,7 +23,7 @@ const GRID_PRODUCTS = [
   ['ir', 'Satellite IR (simulated)'], ['wind10', '10 m wind (1-min sustained)'], ['slp', 'Sea-level pressure'],
   ['sst', 'Sea-surface temperature'],
   ['mesh', 'MESH (max est. hail size)'], ['vil', 'VIL (vertically integrated liquid)'], ['et', 'Echo tops (18 dBZ)'],
-  ['kdp', 'KDP (1 km AGL)'],
+  ['kdp', 'KDP (1 km AGL)'], ['posh', 'POSH (prob. of severe hail)'],
 ];
 const RADAR_PRODUCTS = [
   ['REF', 'Radar: base reflectivity 0.5°'], ['VEL', 'Radar: base velocity'], ['SRV', 'Radar: storm-relative velocity'],
@@ -33,7 +33,7 @@ const LEGEND_RANGE = {
   dbz: [-10, 80, 10], vel: [-60, 60, 20], zdr: [-2, 6, 1], cc: [0.2, 1.05, 0.1], sw: [0, 20, 4], thp: [-12, 5, 3],
   w: [0, 80, 10], uh: [0, 2000, 250], wspd: [0, 55, 10], vort: [-0.05, 0.25, 0.05], rain: [0, 8, 1],
   ir: [-90, 40, 10], sst: [20, 32, 2], slp: [900, 1020, 20], hwind: [0, 75, 15], ef: [25, 100, 15],
-  mesh: [0, 4, 0.5], vil: [0, 100, 20], et: [0, 20, 4], kdp: [-1, 8, 1],
+  mesh: [0, 4, 0.5], vil: [0, 100, 20], et: [0, 20, 4], kdp: [-1, 8, 1], posh: [0, 100, 20],
 };
 
 const S = {
@@ -804,10 +804,11 @@ function showPollLinks(p) {
   $('placeMetar').textContent = base + 'metars.txt';
   $('placeLtg').textContent = base + 'lightning.txt';
   $('placeSurvey').textContent = base + 'survey.txt';
+  $('placeHail').textContent = base + 'hail.txt';
   // every link in one go, for this PC and for each network address, to paste to friends
   $('copyPlacefiles').onclick = async () => {
     const files = [['Lightning', 'lightning.txt'], ['Warnings', 'warnings.txt'], ['METARs', 'metars.txt'],
-      ['UH tracks', 'uhtrack.txt'], ['Wind swaths', 'windtrack.txt'], ['Damage survey', 'survey.txt']];
+      ['UH tracks', 'uhtrack.txt'], ['Wind swaths', 'windtrack.txt'], ['Damage survey', 'survey.txt'], ['Hail', 'hail.txt']];
     const bases = ((p && p.lan) || []).length ? p.lan : [base];
     const text = bases.map(b => [`GR2Analyst polling: ${b}`, ...files.map(([n, f]) => `${n}: ${b}${f}`)].join('\n'))
       .join('\n\n');
@@ -1017,10 +1018,15 @@ async function drawFrame() {
   const i = S.frameIdx < 0 ? S.frames.length - 1 : Math.min(S.frameIdx, S.frames.length - 1);
   const fr = S.frames[i], product = S.product, radar = isRadarProduct(product);
   // the warnings in force at this frame (live: the run's own, as before)
-  if (S.live) S.frameWarn = null;
-  else getJSON(`/api/frame/warnings?i=${i}`)
-    .then(w => { if (!S.live && S.frameIdx === i) { S.frameWarn = w; map.redraw(); } })
-    .catch(() => {});
+  if (S.live) { S.frameWarn = null; S.frameHail = null; }
+  else {
+    getJSON(`/api/frame/warnings?i=${i}`)
+      .then(w => { if (!S.live && S.frameIdx === i) { S.frameWarn = w; map.redraw(); } })
+      .catch(() => {});
+    getJSON(`/api/frame/hail?i=${i}`)
+      .then(h => { if (!S.live && S.frameIdx === i) { S.frameHail = h; map.redraw(); } })
+      .catch(() => {});
+  }
   $('rpTime').textContent = `${new Date(fr.ms).toISOString().slice(11, 19)}Z  (+${fmtDur(fr.t)})  ${i + 1}/${S.frames.length}`;
   if (window.Vol) Vol.followTime(S.live ? null : fr.t);      // the 3-D view's replay goes with the map's
   try {
@@ -1250,6 +1256,9 @@ function drawOverlay(g, m) {
   // the automatic warnings in force (warnings_auto.py), NWS colours in a black casing
   const warnList = !S.live && S.frameWarn ? S.frameWarn : run && run.warnings;
   if ($('showWarnings').checked && warnList) drawWarnings(g, m, warnList);
+  // the hail detection icons (warnings_auto.hail_json): GR2Analyst-style triangles, filled at 50 %+ POSH
+  const hailList = !S.live && S.frameHail ? S.frameHail : run && run.hail;
+  if ($('showHail').checked && hailList) drawHail(g, m, hailList);
   drawBrushes(g, m);
   drawPockets(g, m);
   drawDomainShape(g, m);
@@ -1673,6 +1682,37 @@ function drawWarnings(g, m, list) {
   }
 }
 
+// hail icons: an inverted triangle per hail cell (POH 10 %+), sized by MESH, outlined below 50 % POSH and filled
+// green from it, MESH under it, as GR2Analyst draws the NEXRAD hail detections
+function hailTriangle(m, h) {
+  const [cx, cy] = m.toScreen(h.x, h.y);
+  const r = 6 + 3.5 * Math.min(h.mesh, 4);
+  return [[cx - r, cy - 0.6 * r], [cx + r, cy - 0.6 * r], [cx, cy + r]];
+}
+function drawHail(g, m, list) {
+  for (const h of list) {
+    const pts = hailTriangle(m, h);
+    g.save(); g.lineJoin = 'round';
+    g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath();
+    if (h.posh >= 50) { g.fillStyle = '#00ff00'; g.fill(); }
+    g.strokeStyle = '#000'; g.lineWidth = 4; g.stroke();
+    g.strokeStyle = h.posh >= 50 ? '#00ff00' : '#ffffff'; g.lineWidth = 2; g.stroke();
+    if (h.mesh >= 0.5) {
+      g.font = 'bold 11px Segoe UI'; g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = '#000';
+      const [x, y] = pts[2];
+      g.strokeText(h.mesh.toFixed(2), x, y + 13); g.fillStyle = '#fff'; g.fillText(h.mesh.toFixed(2), x, y + 13);
+    }
+    g.restore();
+  }
+}
+function hailAt(x, y) {
+  if (!$('showHail').checked) return null;
+  const list = !S.live && S.frameHail ? S.frameHail : S.run && S.run.hail;
+  if (!list) return null;
+  const [sx, sy] = map.toScreen(x, y);
+  return list.find(h => { const [cx, cy] = map.toScreen(h.x, h.y); return Math.hypot(sx - cx, sy - cy) < 8 + 3.5 * Math.min(h.mesh, 4); });
+}
+
 // hodograph brush strokes (boundaries.WindBrush): world-metre paths with their wind change
 function brushList() { return (S.setup.wind_brushes = S.setup.wind_brushes || []); }
 
@@ -1806,6 +1846,8 @@ function onHover(x, y) {
   if (map.proj) { const [lat, lon] = map.inv(x, y); txt += `\n${lat.toFixed(3)}°, ${lon.toFixed(3)}°`; }
   const v = valueAt(x, y);
   if (v) txt += `\n${v}`;
+  const h = hailAt(x, y);
+  if (h) txt += `\nHail, storm ${h.storm}: POH ${h.poh}%  POSH ${h.posh}%  MESH ${h.mesh.toFixed(2)} in`;
   $('readout').textContent = txt;
 }
 
@@ -2179,6 +2221,7 @@ function bindUI() {
   $('showTorTracks').onchange = () => map.redraw();
   $('showLightning').onchange = () => map.redraw();
   $('showWarnings').onchange = () => map.redraw();
+  $('showHail').onchange = () => map.redraw();
   $('showStarts').onchange = () => map.redraw();
   // a TDWR's velocities come folded (its Nyquist is ~20 m/s): dealiasing off by default for one
   // the world radars into GR2Analyst's own site list (gr2sites.py): one Windows permission prompt

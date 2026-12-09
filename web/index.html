@@ -568,6 +568,7 @@
       <p class="hint">METARs (simulated, every 10 model minutes, at the real airports within 250 km of the run's radars; the METAR shows on hover): Placefile Manager → + → <code id="placeMetar"></code>.</p>
       <p class="hint">Lightning (cloud-to-ground strikes, the last 3 model minutes): Placefile Manager → + → <code id="placeLtg"></code>.</p>
       <p class="hint">Damage survey (the run's tornado tracks, EF-coloured): Placefile Manager → + → <code id="placeSurvey"></code>.</p>
+      <p class="hint">Hail detection (triangles with POH, POSH and MESH): Placefile Manager → + → <code id="placeHail"></code>.</p>
       <div class="row buttons"><button id="copyPlacefiles" title="Copies the polling feed and every placefile link, for this PC and for other computers on your network, ready to paste to friends">Copy all feed &amp; placefile links</button></div>
       <p class="hint">Other computers reach the feed and placefiles through the network addresses above (or Tailscale), not through chase mode's internet link.</p>
     </section>
@@ -718,6 +719,7 @@
       <label class="chk"><input id="showPatches" type="checkbox" checked> Patches</label>
       <label class="chk"><input id="showCounties" type="checkbox" checked> Counties</label>
       <label class="chk" title="The automatic warnings on the run's storms: special weather statements, severe thunderstorm and tornado warnings, PDS and tornado emergencies (also a GR2Analyst placefile, Radar tab)"><input id="showWarnings" type="checkbox" checked> Warnings</label>
+      <label class="chk" title="Hail detection icons, as GR2Analyst draws the NEXRAD hail algorithm's: a triangle on each storm with a 10 %+ probability of hail (POH), filled green from a 50 % probability of severe hail (POSH), sized and labelled by MESH. Hover one for the numbers. Also a GR2Analyst placefile (Radar tab)"><input id="showHail" type="checkbox" checked> Hail</label>
       <label class="chk" title="Simulated METARs at the real ASOS / AWOS airports around the run, every 10 model minutes: wind barb, temperature (red), dewpoint (green), gust (orange), weather (blue). Click a station for its full observation, its peak gusts and its last hours (also a GR2Analyst placefile, Radar tab)"><input id="showMetars" type="checkbox" checked> METARs</label>
       <label class="chk" title="Each tornado's path, colored by its estimated EF rating, as an NWS office rates one off the radar: the 0.5° Vrot (33 kt EF1, 42 EF2, 52 EF3, 63 EF4, 74 EF5), at least EF1 with a debris signature (CC under 0.80), no higher than EF3 without one"><input id="showTorTracks" type="checkbox" checked> Tornado tracks</label>
         <label class="chk" title="Simulated lightning: cloud-to-ground strikes from the model's own storms (McCaul et al. 2009 flash rates), shown live for 90 s each"><input id="showLightning" type="checkbox" checked> Lightning</label>

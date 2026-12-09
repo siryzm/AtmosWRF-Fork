@@ -61,14 +61,18 @@ COLORS = {"SPS": (255, 228, 181), "SVR": (255, 255, 0), "TOR": (255, 0, 0), "TOR
 # ---- local: MESH hail, gust over background, persistence (ARHT_WARN_CLASSIC=1 restores the original rules)
 import os as _os
 CLASSIC = _os.environ.get("ARHT_WARN_CLASSIC", "").strip() not in ("", "0")
-MESH_DBZ_BIAS = 8.0         # dB taken off the model's reflectivity before MESH (Thompson's graupel reads hot aloft)
+from .hailcalc import DBZ_BIAS as MESH_DBZ_BIAS    # dB taken off the reflectivity before MESH (hailcalc.py)
 MESH_SPS, MESH_SVR = 0.5, 1.0                   # in: special statement, severe
 MESH_CONSIDERABLE, MESH_DESTRUCTIVE = 1.75, 2.75
+GUST_ADD_MPH = 40.0         # mph the storm must add over the ambient wind for any wind product (SPS / SVR) ...
 GUST_ECHO_DBZ = 30.0        # dBZ at the lowest level: inside the storm's echo ...
 GUST_COLD_K = -1.0          # ... or in its outflow (lowest level theta' below this, K)
 BG_R = 30000.0              # m: the ring around the updraft the ambient wind is taken from
 BG_QUIET_DBZ = 15.0         # dBZ: quiet air for the ambient wind (no echo, no outflow)
 PERSIST = {"SPS": 3, "SVR": 3, "TOR": 2}        # looks in a row (minutes) before a product is issued
+SPS_MAX_MPH, SPS_MAX_HAIL = 55.0, 0.75          # what a special weather statement can say (below severe)
+VORTEX_R = 3000.0           # m: winds this close to a tornado or strong near-ground vortex are the TOR's, not a gust
+VORTEX_VROT = 25.0          # m/s of low-level Vrot: a near-ground vortex (tornado-strength rotation), detected or not
 PLACEFILE_TEXT = True       # GR2Analyst: the full WarnGen text as each polygon's hover label (warntext.py)
 TITLES = {"SPS": "SPECIAL WEATHER STATEMENT", "SVR": "SEVERE THUNDERSTORM WARNING", "TOR": "TORNADO WARNING"}
 
@@ -140,6 +144,7 @@ class WarningCenter:
         self.rm = None              # the Bunkers right mover: a storm's motion until its track gives one
         self._streak: dict = {}     # (storm, kind) -> looks in a row at that product or higher (PERSIST)
         self._text = None           # warntext.WarnText: each product's WarnGen-style text (made on first use)
+        self.hail: dict = {}        # storm -> its latest hail detection (POH, POSH, MESH; hail_json, the hail icons)
         self._announced = CLASSIC    # the run log's one line about the local warning rules (first step)
 
     def _motion_default(self):
@@ -201,12 +206,56 @@ class WarningCenter:
                 storm = f.dbz[0][sl] >= GUST_ECHO_DBZ
                 if th0 is not None:
                     storm = storm | (th0[sl] <= GUST_COLD_K)
+                # not the tornado's own winds: leave out VORTEX_R around every tornado the tracker has found
+                # (confirmed or not) and around tornado-strength near-ground rotation (an SVR is for outflow)
+                try:
+                    if id(f) not in vrots:
+                        vrots[id(f)] = rd.lowlevel_vrot(f.uc, f.vc, z_h, dx, getattr(f, "cyc", 1.0))
+                    vr = vrots[id(f)][sl]
+                    ny_, nx_ = spd.shape
+                    xs = f.x0 + (sl[1].start + cp.arange(nx_) + 0.5) * dx
+                    ys = f.y0 + (sl[0].start + cp.arange(ny_) + 0.5) * dx
+                    near = cp.zeros(spd.shape, dtype=bool)
+                    for c in sim.tornadoes.items:
+                        if getattr(c, "found", False):
+                            near |= ((xs[None, :] - c.x) ** 2 + (ys[:, None] - c.y) ** 2) <= VORTEX_R ** 2
+                    strong = vr >= VORTEX_VROT
+                    if bool(strong.any()):
+                        n_ = max(int(math.ceil(VORTEX_R / dx)), 1)
+                        try:                                    # GPU: dilate by a disc of VORTEX_R
+                            from cupyx.scipy import ndimage as _nd
+                            yy, xx = np.mgrid[-n_:n_ + 1, -n_:n_ + 1]
+                            disc = cp.asarray((xx * xx + yy * yy) * dx * dx <= VORTEX_R ** 2)
+                            near |= _nd.binary_dilation(strong, structure=disc)
+                            strong = None
+                        except Exception:
+                            pass
+                    if strong is not None and bool(strong.any()):
+                        js, is_ = (a_.tolist() for a_ in cp.nonzero(strong))
+                        step_ = max(len(js) // 200, 1)          # a few hundred cells at most
+                        for jv, iv in list(zip(js, is_))[::step_]:
+                            near |= ((cp.arange(nx_)[None, :] - iv) ** 2 + (cp.arange(ny_)[:, None] - jv) ** 2) * dx * dx \
+                                <= VORTEX_R ** 2
+                    storm = storm & ~near
+                except Exception:
+                    pass
                 excess = cp.where(storm, spd - bg, -1e9)
                 k_best = int(cp.argmax(excess))
                 gust = max(float(excess.ravel()[k_best]), 0.0)          # the storm's own gust over the ambient
                 gust_total = float(spd.ravel()[k_best]) if gust > 0.0 else bg
                 try:
-                    mesh = mesh_inches(f.dbz[(slice(None),) + sl], f.T[(slice(None),) + sl], z_h[:f.dbz.shape[0]])
+                    from . import hailcalc
+                    blk, zz = f.dbz[(slice(None),) + sl], z_h[:f.dbz.shape[0]]
+                    h0, h20 = hailcalc.levels(f.T[(slice(None),) + sl], zz)
+                    s_ = hailcalc.shi(blk, zz, h0, h20)
+                    kb = int(cp.argmax(s_))
+                    mesh = float(hailcalc.mesh(s_).ravel()[kb])
+                    posh_ = float(hailcalc.posh(s_, h0).ravel()[kb])
+                    poh_ = float(hailcalc.poh(blk, zz, h0).max())
+                    jj, ii = divmod(kb, s_.shape[1])
+                    hx = f.x0 + (sl[1].start + ii + 0.5) * dx
+                    hy = f.y0 + (sl[0].start + jj + 0.5) * dx
+                    self.hail[tr.id] = dict(storm=tr.id, t=t, x=hx, y=hy, poh=poh_, posh=posh_, mesh=mesh)
                 except Exception:
                     mesh = 0.0
             if id(f) not in vrots:
@@ -246,7 +295,10 @@ class WarningCenter:
                 tags.append("PDS")
             return "TOR", tags
         if not CLASSIC:
-            mph, hail = s["gust"] * MS_MPH, s["mesh"]
+            # winds: the total gust a station would feel (the same number the text gives), counted only when the
+            # storm itself adds GUST_ADD_MPH or more over the ambient wind (strong ambient flow alone warns nothing)
+            mph = s["gust_total"] * MS_MPH if s["gust"] * MS_MPH >= GUST_ADD_MPH else 0.0
+            hail = s["mesh"]
             if mph >= 58 or hail >= MESH_SVR:
                 tag = ("destructive" if (mph >= 80 or hail >= MESH_DESTRUCTIVE) else
                        "considerable" if (mph >= 70 or hail >= MESH_CONSIDERABLE) else "")
@@ -312,7 +364,13 @@ class WarningCenter:
         for s in storms:
             got = self._product(s)
             if not CLASSIC:
+                raw = got
                 got = self._persist(s, got)
+                if got is not None and got[0] == "SPS" and raw is not None and raw[0] != "SPS":
+                    # held at SPS while it builds (PERSIST): it says what an SPS says, not the severe numbers
+                    cap = SPS_MAX_MPH / MS_MPH
+                    s = dict(s, gust_total=min(s["gust_total"], cap), mesh=min(s["mesh"], SPS_MAX_HAIL),
+                             hail=min(s.get("hail", 0.0), SPS_MAX_HAIL), wind=min(s["wind"], cap))
             if got is None:
                 continue
             kind, tags = got
@@ -342,8 +400,7 @@ class WarningCenter:
                     # a higher tag (considerable, destructive, observed, PDS, emergency) is a new warning on
                     # the same polygon until the old one's end; the old one disappears
                     self._issue(kind, new_tags, s, t, now, replaces=w, poly=w["poly"], t1=w["t1"])
-                else:
-                    w["hazard"] = self._hazard(kind, s, w["tags"])
+                # else: the product stands as issued (its text and summary), like a real one until its next statement
                 continue
             for old in mine:                            # left its polygon: a new one ahead of it
                 self._end(old, now)
@@ -366,7 +423,8 @@ class WarningCenter:
                 if kind == got[0]:
                     return got
                 if kind == "SVR":           # persisted as severe, momentarily more: its severe product
-                    mph, hail = s["gust"] * MS_MPH, s["mesh"]
+                    mph = s["gust_total"] * MS_MPH if s["gust"] * MS_MPH >= GUST_ADD_MPH else 0.0
+                    hail = s["mesh"]
                     tag = ("destructive" if (mph >= 80 or hail >= MESH_DESTRUCTIVE) else
                            "considerable" if (mph >= 70 or hail >= MESH_CONSIDERABLE) else "")
                     return "SVR", [tag] if tag else []
@@ -400,7 +458,13 @@ class WarningCenter:
         """The product's WarnGen-style text (warntext.py) on the warning, and as a file in the run's warnings/."""
         try:
             if self._text is None:
-                from .warntext import WarnText
+                try:
+                    from .warntext import WarnText
+                except ImportError:
+                    # a module added while Atmos-WRF ran: Python's cached list of the folder may not have it yet
+                    import importlib
+                    importlib.invalidate_caches()
+                    from .warntext import WarnText
                 self._text = WarnText(self.sim)
             w["text"] = self._text.product(w, s, how)
             w["headline"] = next((ln for ln in w["text"].splitlines()
@@ -412,6 +476,45 @@ class WarningCenter:
                 (d / f"{w['id']:04d}_{self.code(w)}.txt").write_text(w["text"], encoding="utf-8")
         except Exception as exc:                          # never stop a run over the wording
             self.sim.engine.note("warning", f"no text for warning #{w['id']}: {exc}")
+
+    def hail_json(self, t: float | None = None) -> list:
+        """The hail detections of the storms looked at in the last 3 minutes (km, like the warnings' polygons):
+        the map's and GR2Analyst's hail icons.  Only storms with a 10 %+ POH."""
+        t = self._last if t is None else t
+        return [dict(storm=h["storm"], x=round(h["x"] / 1000, 2), y=round(h["y"] / 1000, 2), poh=h["poh"],
+                     posh=h["posh"], mesh=round(h["mesh"], 2))
+                for h in self.hail.values() if t - h["t"] <= 180.0 and h["poh"] >= 10.0]
+
+    def hail_placefile(self, proj, refresh: int = 15) -> str:
+        """GRLevelX placefile: the HDA's hail icons -- an inverted triangle at each hail cell, outlined below 50 %
+        POSH and filled from 50 %, sized by MESH, with POH / POSH / MESH on hover, as GR2Analyst draws its own."""
+        lines = ["; Atmos-WRF: hail detection (POH, POSH, MESH; hailcalc.py)", "Title: Atmos-WRF hail",
+                 f"RefreshSeconds: {int(refresh)}", "Threshold: 999", 'Font: 1, 12, 1, "Arial"']
+        for h in self.hail_json():
+            lat, lon = (float(v) for v in proj.inv(h["x"] * 1000, h["y"] * 1000))
+            r = 2.0 + 1.6 * min(h["mesh"], 4.0)                     # km: the triangle's half width
+            dlat = r / 111.0
+            dlon = r / (111.0 * max(np.cos(np.radians(lat)), 0.2))
+            pts = [(lat + 0.6 * dlat, lon - dlon), (lat + 0.6 * dlat, lon + dlon), (lat - dlat, lon)]
+            label = (f"Hail - storm {h['storm']}\\nPOH {h['poh']:.0f}%  POSH {h['posh']:.0f}%\\n"
+                     f"MESH {h['mesh']:.2f} in")
+            col = "0 255 0" if h["posh"] >= 50 else "255 255 255"
+            if h["posh"] >= 50:
+                lines.append(f"Color: {col}")
+                lines.append("Polygon:")
+                lines += [f"{a:.4f},{b:.4f},{col},255" for a, b in pts]
+                lines.append("End:")
+            lines.append("Color: 0 0 0")
+            lines.append(f'Line: 4, 0, "{label}"')
+            lines += [f"{a:.4f},{b:.4f}" for a, b in pts + pts[:1]]
+            lines.append("End:")
+            lines.append(f"Color: {col}")
+            lines.append(f'Line: 2, 0, "{label}"')
+            lines += [f"{a:.4f},{b:.4f}" for a, b in pts + pts[:1]]
+            lines.append("End:")
+            if h["mesh"] >= 0.5:
+                lines.append(f'Text: {lat - 1.6 * dlat:.4f},{lon:.4f}, 1, "{h["mesh"]:.2f}"')
+        return "\n".join(lines) + "\n"
 
     def text_of(self, wid: int) -> str | None:
         w = next((w for w in self.items if w["id"] == wid), None)

@@ -350,6 +350,8 @@ class WarnText:
         tags = set(w["tags"])
         hail = float(s.get("mesh") or s.get("hail") or 0.0)
         gust = int(round(float(s.get("gust_total", s.get("wind", 0.0))) * MS_MPH / 5.0) * 5)
+        if "gust" in s and float(s["gust"]) * MS_MPH < 40.0:
+            gust = 0                # the storm adds too little over the ambient wind: no wind hazard (warnings_auto)
         stamp = f"{self._hm(issued)} {issued:%a %b} {issued.day} {issued.year}"
 
         title = {"TOR": "Tornado Warning", "SVR": "Severe Thunderstorm Warning",

@@ -2766,6 +2766,10 @@ class Simulation:
                 default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o)))
         except Exception:
             fr.warnings = []
+        try:                                   # the hail icons now (warnings_auto.hail_json), frozen likewise
+            fr.hail = json.loads(json.dumps(self.warnings.hail_json()))
+        except Exception:
+            fr.hail = []
         for name, lst in per.items():
             fr.products[name] = products.compress(products.pack_frame_product(eng.t, name, lst))
         # storm-track swaths live on world tiles, so they stay after a patch moves on (_update_swaths)
@@ -3129,5 +3133,6 @@ class Simulation:
             d["tornado_tracks"] = self.tornado_tracks()
             d["cyclones"] = [self._cyclone_json(c) for c in self.cyclones]
             d["warnings"] = self.warnings.to_json()
+            d["hail"] = self.warnings.hail_json()
             d["metars_version"] = self.metars.version
         return d

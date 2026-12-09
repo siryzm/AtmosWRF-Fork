@@ -36,6 +36,7 @@ CODECS = {
     "mesh": (50.0, 1.0, "in", "MESH: maximum estimated size of hail"),
     "vil": (2.0, 1.0, "kg/m2", "Vertically integrated liquid"),
     "et": (10.0, 1.0, "km", "Echo tops (18 dBZ)"),
+    "posh": (2.0, 1.0, "%", "POSH: probability of severe hail"),
     "kdp": (25.0, 41.0, "deg/km", "1 km AGL specific differential phase (KDP)"),
 }
 
@@ -254,7 +255,6 @@ def derived_products(fields, z_h) -> dict:
     MESH (in, Witt et al. 1998, after warnings_auto.MESH_DBZ_BIAS), VIL (kg/m2, Greene & Clark 1972, dBZ capped at
     56), 18 dBZ echo tops (km above the ground) and the 1 km AGL KDP (deg/km, where the echo is 20+ dBZ)."""
     import cupy as cp
-    from .warnings_auto import MESH_DBZ_BIAS
     dbz = fields.dbz
     nz = dbz.shape[0]
     z = np.asarray(z_h, dtype=float)[:nz]
@@ -277,26 +277,17 @@ def derived_products(fields, z_h) -> dict:
     frac = cp.where((k1 > ktop) & (d0 > d1), cp.clip((d0 - 18.0) / cp.maximum(d0 - d1, 1e-3), 0.0, 1.0), 0.0)
     top = zt[ktop] + frac * (zt[k1] - zt[ktop])
     out["et"] = _encode(top / 1000.0, "et", anyhit)
-    # MESH, with the freezing and -20 C heights from the patch's mean temperature profile
+    # MESH and POSH (hailcalc.py), with the freezing and -20 C heights from the patch's mean temperature profile
     T = getattr(fields, "T", None)
     if T is not None:
-        tm = cp.asnumpy(T.mean(axis=(1, 2))).astype(float) - 273.15
-        def height_of(tc):
-            below = np.nonzero(tm <= tc)[0]
-            if not len(below):
-                return None
-            k = int(below[0])
-            return float(z[0]) if k == 0 else float(np.interp(tc, [tm[k], tm[k - 1]], [z[k], z[k - 1]]))
-        h0, h20 = height_of(0.0), height_of(-20.0)
-        if h0 is not None and h20 is not None and h20 > h0:
-            wt = np.clip((z - h0) / (h20 - h0), 0.0, 1.0)
-            use = np.nonzero(wt > 0.0)[0]
-            if len(use):
-                zz = dbz[use] - cp.float32(MESH_DBZ_BIAS)
-                e = 5.0e-6 * 10.0 ** (0.084 * zz) * cp.clip((zz - 40.0) / 10.0, 0.0, 1.0)
-                shi = 0.1 * (e * cp.asarray((wt[use] * dh[use])[:, None, None], dtype=cp.float32)).sum(axis=0)
-                mesh = 2.54 * cp.sqrt(cp.maximum(shi, 0.0)) / 25.4
-                out["mesh"] = _encode(mesh, "mesh", mesh >= 0.1)
+        from . import hailcalc
+        h0, h20 = hailcalc.levels(T, z)
+        if h0 is not None and h20 is not None:
+            s_ = hailcalc.shi(dbz, z, h0, h20)
+            m = hailcalc.mesh(s_)
+            out["mesh"] = _encode(m, "mesh", m >= 0.1)
+            ps = hailcalc.posh(s_, h0)
+            out["posh"] = _encode(ps, "posh", ps >= 10.0)
     # KDP at 1 km above the ground
     kdp = getattr(fields, "kdp", None)
     if kdp is not None:
