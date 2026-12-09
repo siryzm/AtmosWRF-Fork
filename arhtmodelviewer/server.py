@@ -569,6 +569,23 @@ class Handler(BaseHTTPRequestHandler):
                 fr = sim.frames
                 return self._json([{"i": i, "t": f.t, "ms": f.epoch_ms, "patches": f.patches,
                                     "radars": list(f.radars)} for i, f in enumerate(fr)])
+            if path == "/api/warnings/text":
+                # one automatic warning's WarnGen-style text (warnings_auto / warntext.py)
+                sim = APP.sim
+                try:
+                    wid = int(q.get("id", ""))
+                except ValueError:
+                    return self._error(400, "id: a warning number")
+                txt = sim.warnings.text_of(wid) if sim is not None and getattr(sim, "warnings", None) else None
+                if txt is None:
+                    return self._error(404, f"no text for warning {wid}")
+                return self._send(200, txt.encode("utf-8"), "text/plain; charset=utf-8")
+            if path == "/api/warnings":
+                sim = APP.sim
+                if sim is None or not getattr(sim, "warnings", None):
+                    return self._json([])
+                return self._json([dict(d, headline=w.get("headline", ""))
+                                   for d, w in zip(sim.warnings.to_json(), sim.warnings.items)])
             if path == "/api/frame/warnings":
                 # the warnings in force when frame i was made (sim._make_frame): the map's replay
                 sim = APP.sim

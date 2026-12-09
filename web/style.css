@@ -511,3 +511,15 @@ aside#panel { width: 434px; min-width: 434px; flex-direction: row; }
 .lm-view { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: var(--s3); min-width: 0; background: #0e1014; }
 .lm-view img { max-width: 100%; max-height: calc(100% - 30px); object-fit: contain; }
 .lm-view a { color: #9fc3ff; }
+
+/* the Warnings window (warnpanel.js): local addition */
+.wp-box { width: min(1100px, 96vw); height: min(760px, 92vh); }
+.wp-body { flex: 1; display: flex; min-height: 0; }
+.wp-list { width: 330px; flex-shrink: 0; overflow-y: auto; border-right: 1px solid var(--line); padding: var(--s2); }
+.wp-item { display: flex; gap: 8px; align-items: flex-start; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+.wp-item:hover { background: var(--hover, rgba(127, 127, 127, .12)); }
+.wp-item.sel { background: rgba(80, 140, 255, .18); }
+.wp-item.old { opacity: .6; }
+.wp-swatch { width: 10px; height: 26px; border-radius: 2px; flex-shrink: 0; border: 1px solid #000; }
+.wp-text { flex: 1; margin: 0; padding: var(--s3) var(--s4); overflow: auto; font: 12.5px/1.45 Consolas, "Courier New", monospace;
+  white-space: pre; }

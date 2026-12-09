@@ -16,6 +16,15 @@ leaves it, or the warning runs out while it still qualifies, a new one is issued
 warning is upgraded to PDS / emergency in place, as a severe weather statement would.  Drawn in
 GR2Analyst's NWS colours (a colour line in a black casing, heavier as the product escalates) as a
 placefile with a TimeRange per warning in the polling feed's clock.
+
+Local changes (2026-12-08), on unless ARHT_WARN_CLASSIC=1 is set before Atmos-WRF starts:
+* hail from MESH (Witt et al. 1998): reflectivity weighted by height above the freezing level, up to the
+  -20 C level, instead of the 0-3 km maximum.  The model's reflectivity is lowered by MESH_DBZ_BIAS first
+  (Thompson's graupel reads hot aloft)
+* wind from the storm's gust over the background: how much faster the lowest level's wind is than the
+  ambient wind around the storm, counted only in the storm's echo or its cold outflow
+* persistence: a storm has to meet a product's threshold PERSIST[kind] looks in a row (one per model minute)
+  before it is issued; an observed tornado is warned at once
 """
 from __future__ import annotations
 
@@ -49,6 +58,18 @@ TOR_W = 20.0                # m/s: under a mature updraft
 TOR_AGE = 1200.0            # s
 EMERGENCY_TOWN = 2500       # people: a town an EF3+ tornado is heading into
 COLORS = {"SPS": (255, 228, 181), "SVR": (255, 255, 0), "TOR": (255, 0, 0), "TORR": (255, 0, 255)}
+# ---- local: MESH hail, gust over background, persistence (ARHT_WARN_CLASSIC=1 restores the original rules)
+import os as _os
+CLASSIC = _os.environ.get("ARHT_WARN_CLASSIC", "").strip() not in ("", "0")
+MESH_DBZ_BIAS = 8.0         # dB taken off the model's reflectivity before MESH (Thompson's graupel reads hot aloft)
+MESH_SPS, MESH_SVR = 0.5, 1.0                   # in: special statement, severe
+MESH_CONSIDERABLE, MESH_DESTRUCTIVE = 1.75, 2.75
+GUST_ECHO_DBZ = 30.0        # dBZ at the lowest level: inside the storm's echo ...
+GUST_COLD_K = -1.0          # ... or in its outflow (lowest level theta' below this, K)
+BG_R = 30000.0              # m: the ring around the updraft the ambient wind is taken from
+BG_QUIET_DBZ = 15.0         # dBZ: quiet air for the ambient wind (no echo, no outflow)
+PERSIST = {"SPS": 3, "SVR": 3, "TOR": 2}        # looks in a row (minutes) before a product is issued
+PLACEFILE_TEXT = True       # GR2Analyst: the full WarnGen text as each polygon's hover label (warntext.py)
 TITLES = {"SPS": "SPECIAL WEATHER STATEMENT", "SVR": "SEVERE THUNDERSTORM WARNING", "TOR": "TORNADO WARNING"}
 
 
@@ -59,6 +80,45 @@ def hail_size(dbz: float) -> float:
 def hail_name(inch: float) -> str:
     return {0.5: "half inch", 0.75: "penny size", 1.0: "quarter size", 1.25: "half dollar size", 1.75: "golf ball size",
             2.5: "tennis ball size", 2.75: "baseball size"}.get(inch, f"{inch:.2f} inch")
+
+
+def mesh_inches(dbz, T, z_h) -> float:
+    """Largest MESH (in) over the columns of a (nz, ny, nx) reflectivity box (dBZ) with its temperature (K) on
+    levels z_h (m): Witt et al. 1998, SHI = 0.1 * sum W_T(H) E(Z) dH above the freezing level, MESH = 2.54 SHI^0.5 mm.
+    The freezing and -20 C heights come from the box's mean temperature profile (the storm's environment)."""
+    import cupy as cp
+    z = np.asarray(z_h, dtype=float)
+    tm = cp.asnumpy(T.mean(axis=(1, 2))).astype(float) - 273.15
+    def height_of(tc):
+        below = np.nonzero(tm <= tc)[0]
+        if not len(below):
+            return None
+        k = int(below[0])
+        if k == 0:
+            return float(z[0])
+        return float(np.interp(tc, [tm[k], tm[k - 1]], [z[k], z[k - 1]]))
+    h0, h20 = height_of(0.0), height_of(-20.0)
+    if h0 is None or h20 is None or h20 <= h0:
+        return 0.0
+    zw = np.empty(len(z) + 1)                      # layer edges for dH
+    zw[1:-1] = 0.5 * (z[1:] + z[:-1]); zw[0] = z[0] - 0.5 * (z[1] - z[0]); zw[-1] = z[-1] + 0.5 * (z[-1] - z[-2])
+    dh = np.diff(zw)
+    wt = np.clip((z - h0) / (h20 - h0), 0.0, 1.0)  # 0 at the freezing level, 1 from -20 C up
+    use = np.nonzero(wt > 0.0)[0]
+    if not len(use):
+        return 0.0
+    zz = dbz[use].astype(cp.float32) - cp.float32(MESH_DBZ_BIAS)
+    wz = cp.clip((zz - 40.0) / 10.0, 0.0, 1.0)
+    e = 5.0e-6 * 10.0 ** (0.084 * zz) * wz          # hail kinetic energy flux (J m-2 s-1)
+    shi = 0.1 * (e * cp.asarray((wt[use] * dh[use])[:, None, None], dtype=cp.float32)).sum(axis=0)
+    mesh_mm = 2.54 * cp.sqrt(cp.maximum(shi, 0.0))
+    return float(mesh_mm.max()) / 25.4
+
+
+def mesh_name(inch: float) -> str:
+    """The NWS size name for a MESH value (rounded down to the nearest standard size)."""
+    sizes = ((2.75, 2.75), (2.5, 2.5), (1.75, 1.75), (1.25, 1.25), (1.0, 1.0), (0.75, 0.75), (0.5, 0.5))
+    return hail_name(next((v for t_, v in sizes if inch >= t_), 0.0)) if inch >= 0.5 else ""
 
 
 def _inside(poly: np.ndarray, x: float, y: float) -> bool:
@@ -78,6 +138,9 @@ class WarningCenter:
         self._last = -1e9
         self._rng = random.Random(int(sim.settings.get("seed", 1) or 1) * 31 + 7)
         self.rm = None              # the Bunkers right mover: a storm's motion until its track gives one
+        self._streak: dict = {}     # (storm, kind) -> looks in a row at that product or higher (PERSIST)
+        self._text = None           # warntext.WarnText: each product's WarnGen-style text (made on first use)
+        self._announced = CLASSIC    # the run log's one line about the local warning rules (first step)
 
     def _motion_default(self):
         if self.rm is None:
@@ -118,6 +181,34 @@ class WarningCenter:
             sl = (slice(max(j - n, 0), j + n + 1), slice(max(i - n, 0), i + n + 1))
             wind = float(cp.hypot(f.uc[0][sl], f.vc[0][sl]).max())
             dbz = float(f.dbz[k2:k7 + 1][(slice(None),) + sl].max())
+            gust, gust_total, mesh = wind, wind, 0.0
+            if not CLASSIC:
+                # the ambient wind: the lowest level's median wind over quiet air in a ring around the storm
+                nb = int(BG_R / dx)
+                sb = (slice(max(j - nb, 0), j + nb + 1), slice(max(i - nb, 0), i + nb + 1))
+                u0, v0, d0 = f.uc[0][sb], f.vc[0][sb], f.dbz[0][sb]
+                quiet = d0 < BG_QUIET_DBZ
+                th0 = getattr(f, "thp0", None)
+                if th0 is not None:
+                    quiet = quiet & (th0[sb] > GUST_COLD_K)
+                if int(quiet.sum()) >= 20:
+                    ub, vb = float(cp.median(u0[quiet])), float(cp.median(v0[quiet]))
+                else:
+                    env = sim.env
+                    ub, vb = float(np.asarray(env.u_ground)[0]), float(np.asarray(env.v_ground)[0])
+                bg = math.hypot(ub, vb)
+                spd = cp.hypot(f.uc[0][sl], f.vc[0][sl])
+                storm = f.dbz[0][sl] >= GUST_ECHO_DBZ
+                if th0 is not None:
+                    storm = storm | (th0[sl] <= GUST_COLD_K)
+                excess = cp.where(storm, spd - bg, -1e9)
+                k_best = int(cp.argmax(excess))
+                gust = max(float(excess.ravel()[k_best]), 0.0)          # the storm's own gust over the ambient
+                gust_total = float(spd.ravel()[k_best]) if gust > 0.0 else bg
+                try:
+                    mesh = mesh_inches(f.dbz[(slice(None),) + sl], f.T[(slice(None),) + sl], z_h[:f.dbz.shape[0]])
+                except Exception:
+                    mesh = 0.0
             if id(f) not in vrots:
                 vrots[id(f)] = rd.lowlevel_vrot(f.uc, f.vc, z_h, dx, getattr(f, "cyc", 1.0))
             nr = max(int(TOR_R / dx), 1)
@@ -141,6 +232,7 @@ class WarningCenter:
             best = max(tor, key=lambda c: c.s) if tor else None
             tx, ty = (best.x, best.y) if best is not None else (x, y)
             out.append(dict(storm=tr.id, x=x, y=y, vx=vx, vy=vy, w=w, age=t - tr.born, wind=wind, dbz=dbz,
+                            gust=gust, gust_total=gust_total, mesh=mesh,
                             hail=hail_size(dbz), vrot=vrot, tornado=bool(tor), twind=twind, cx=cx, cy=cy,
                             tx=float(tx), ty=float(ty)))
         return out
@@ -153,6 +245,15 @@ class WarningCenter:
             if s["tornado"] and s["twind"] >= 50.0:
                 tags.append("PDS")
             return "TOR", tags
+        if not CLASSIC:
+            mph, hail = s["gust"] * MS_MPH, s["mesh"]
+            if mph >= 58 or hail >= MESH_SVR:
+                tag = ("destructive" if (mph >= 80 or hail >= MESH_DESTRUCTIVE) else
+                       "considerable" if (mph >= 70 or hail >= MESH_CONSIDERABLE) else "")
+                return "SVR", [tag] if tag else []
+            if mph >= 40 or hail >= MESH_SPS:
+                return "SPS", []
+            return None
         mph, hail = s["wind"] * MS_MPH, s["hail"]
         if mph >= 58 or hail >= 1.0:
             tag = "destructive" if (mph >= 80 or hail >= 2.75) else "considerable" if (mph >= 70 or hail >= 1.75) else ""
@@ -193,6 +294,10 @@ class WarningCenter:
             return
         self._last = t
         now = time.time()
+        if not self._announced:
+            self._announced = True
+            self.sim.engine.note("warning", f"warnings: MESH hail (reflectivity -{MESH_DBZ_BIAS:g} dB), gust over "
+                                            f"background, persistence {PERSIST['SPS']}/{PERSIST['SVR']}/{PERSIST['TOR']} min")
         for w in self.items:                              # run out
             if w["active"] and t >= w["t1"]:
                 w["active"], w["wall1"] = False, now
@@ -201,8 +306,13 @@ class WarningCenter:
         except Exception as exc:                          # never stop a run over a warning
             self.sim.engine.note("warning", f"warnings skipped this minute: {exc}")
             return
+        seen = {s["storm"] for s in storms}
+        if not CLASSIC:
+            self._streak = {k: v for k, v in self._streak.items() if k[0] in seen}
         for s in storms:
             got = self._product(s)
+            if not CLASSIC:
+                got = self._persist(s, got)
             if got is None:
                 continue
             kind, tags = got
@@ -241,6 +351,28 @@ class WarningCenter:
                 tags = tags + ["emergency"]
             self._issue(kind, tags, s, t, now)
 
+    def _persist(self, s: dict, got):
+        """A product only after PERSIST[kind] looks in a row at it or higher; else the highest that has
+        persisted (a storm at SVR for 1 minute but SPS-level for 3 gets the SPS).  An observed tornado at once."""
+        sid = s["storm"]
+        raw = RANK[got[0]] if got is not None else -1
+        for kind, r in RANK.items():
+            key = (sid, kind)
+            self._streak[key] = self._streak.get(key, 0) + 1 if raw >= r else 0
+        if got is not None and got[0] == "TOR" and s["tornado"]:
+            return got
+        for kind in ("TOR", "SVR", "SPS"):
+            if RANK[kind] <= raw and self._streak[(sid, kind)] >= PERSIST[kind]:
+                if kind == got[0]:
+                    return got
+                if kind == "SVR":           # persisted as severe, momentarily more: its severe product
+                    mph, hail = s["gust"] * MS_MPH, s["mesh"]
+                    tag = ("destructive" if (mph >= 80 or hail >= MESH_DESTRUCTIVE) else
+                           "considerable" if (mph >= 70 or hail >= MESH_CONSIDERABLE) else "")
+                    return "SVR", [tag] if tag else []
+                return kind, []
+        return None
+
     # ------------------------------------------------------------ issuing
     @staticmethod
     def _end(w: dict, now: float) -> None:
@@ -257,10 +389,33 @@ class WarningCenter:
                  active=True, poly=poly, anchor=anchor, hazard=self._hazard(kind, s, tags))
         self.items.append(w)
         self._next += 1
+        self._write_text(w, s, "svs" if (replaces is not None and "extended" not in tags
+                                          and poly is replaces.get("poly")) else "new")
         how = ""
         if replaces is not None:
             how = f" (extends #{replaces['id']})" if "extended" in tags else f" (replaces #{replaces['id']})"
         self.sim.engine.note("warning", f"{self.code(w)} #{w['id']} for storm {s['storm']}{how} ({w['hazard']})")
+
+    def _write_text(self, w: dict, s: dict, how: str) -> None:
+        """The product's WarnGen-style text (warntext.py) on the warning, and as a file in the run's warnings/."""
+        try:
+            if self._text is None:
+                from .warntext import WarnText
+                self._text = WarnText(self.sim)
+            w["text"] = self._text.product(w, s, how)
+            w["headline"] = next((ln for ln in w["text"].splitlines()
+                                  if ln and not ln.startswith("BULLETIN")), self.code(w))
+            d = getattr(self.sim, "run_dir", None)
+            if d is not None:
+                d = d / "warnings"
+                d.mkdir(parents=True, exist_ok=True)
+                (d / f"{w['id']:04d}_{self.code(w)}.txt").write_text(w["text"], encoding="utf-8")
+        except Exception as exc:                          # never stop a run over the wording
+            self.sim.engine.note("warning", f"no text for warning #{w['id']}: {exc}")
+
+    def text_of(self, wid: int) -> str | None:
+        w = next((w for w in self.items if w["id"] == wid), None)
+        return None if w is None else w.get("text")
 
     def _merged_tags(self, kind: str, old: list, new: list, poly, s: dict) -> list:
         up = set(old) | set(new)
@@ -284,8 +439,14 @@ class WarningCenter:
 
     @staticmethod
     def _hazard(kind: str, s: dict, tags: list) -> str:
-        mph = int(round(s["wind"] * MS_MPH / 5.0) * 5)
-        hail = hail_name(s["hail"]) + " hail" if s["hail"] else ""
+        if CLASSIC:
+            mph = int(round(s["wind"] * MS_MPH / 5.0) * 5)
+            hail = hail_name(s["hail"]) + " hail" if s["hail"] else ""
+        else:
+            # the gust a station would feel (ambient + the storm's own), if the storm adds 40+ mph-worth; MESH hail
+            mph = int(round(s["gust_total"] * MS_MPH / 5.0) * 5) if s["gust"] * MS_MPH >= 40 else 0
+            name = mesh_name(s["mesh"])
+            hail = f"{name} hail (MESH {s['mesh']:.2f} in)" if name else ""
         if kind == "TOR":
             return ("tornado" + (" (observed)" if "observed" in tags else " (radar indicated rotation)")
                     + (f", {hail}" if hail else ""))
@@ -308,7 +469,7 @@ class WarningCenter:
     # ------------------------------------------------------------ output
     def to_json(self) -> list:
         return [dict(id=w["id"], code=self.code(w), kind=w["kind"], tags=w["tags"], storm=w["storm"], t0=w["t0"],
-                     t1=w["t1"], active=w["active"], hazard=w["hazard"],
+                     t1=w["t1"], active=w["active"], hazard=w["hazard"], has_text="text" in w,
                      poly=[[round(float(x) / 1000, 2), round(float(y) / 1000, 2)] for x, y in w["poly"]])
                 for w in self.items]
 
@@ -338,6 +499,9 @@ class WarningCenter:
                      + (" - TORNADO EMERGENCY" if code == "TORE" else "")
                      + (f" ({w['tags'][0].upper()})" if code in ("SVRC", "SVRD") else "")
                      + f"\\nStorm {w['storm']}, #{w['id']}  {hhmm(w['t0'])} - {hhmm(w['t1'])}\\nHAZARD...{w['hazard']}")
+            if PLACEFILE_TEXT and w.get("text"):
+                body = w["text"].split("$$")[0].rstrip().replace('"', "'").replace("\\", "/")
+                label = "\\n".join(ln.rstrip() for ln in body.splitlines())
             lat, lon = proj.inv(w["poly"][:, 0], w["poly"][:, 1])
             pts = [f"{float(a):.4f},{float(b):.4f}" for a, b in zip(lat, lon)] + [f"{float(lat[0]):.4f},{float(lon[0]):.4f}"]
             lines.append(f"TimeRange: {iso(w['wall0'])} {iso(end)}")

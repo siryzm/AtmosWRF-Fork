@@ -114,14 +114,40 @@ DEFAULT_PALETTES.ef = { units: 'm/s', edges: true, efTicks: [
   { v: 74.21, c: [230, 30, 30, 255], solid: true }, { v: 89.86, c: [240, 60, 220, 255], solid: true },
 ] };
 
+// GR2Analyst-style derived products (local addition): MESH (in), VIL (kg/m2), echo tops (km), KDP (deg/km)
+DEFAULT_PALETTES.mesh = { units: 'in', stops: [
+  { v: 0.1, c: [0, 0, 0, 0] }, { v: 0.25, c: [70, 110, 160, 160] }, { v: 0.5, c: [60, 170, 230, 255] },
+  { v: 0.75, c: [40, 200, 90, 255] }, { v: 1.0, c: [245, 235, 40, 255] }, { v: 1.5, c: [245, 150, 30, 255] },
+  { v: 1.75, c: [230, 40, 30, 255] }, { v: 2.5, c: [190, 20, 120, 255] }, { v: 2.75, c: [240, 90, 240, 255] },
+  { v: 4.0, c: [255, 255, 255, 255] },
+] };
+DEFAULT_PALETTES.vil = { units: 'kg/m²', stops: [
+  { v: 0, c: [0, 0, 0, 0] }, { v: 1, c: [60, 60, 90, 140] }, { v: 5, c: [40, 120, 220, 255] },
+  { v: 15, c: [40, 200, 90, 255] }, { v: 30, c: [245, 235, 40, 255] }, { v: 45, c: [245, 140, 30, 255] },
+  { v: 60, c: [230, 30, 30, 255] }, { v: 75, c: [240, 90, 240, 255] }, { v: 100, c: [255, 255, 255, 255] },
+] };
+DEFAULT_PALETTES.et = { units: 'km', stops: [
+  { v: 0, c: [0, 0, 0, 0] }, { v: 2, c: [70, 70, 110, 160] }, { v: 5, c: [40, 120, 220, 255] },
+  { v: 8, c: [40, 200, 90, 255] }, { v: 11, c: [245, 235, 40, 255] }, { v: 13, c: [245, 140, 30, 255] },
+  { v: 15, c: [230, 30, 30, 255] }, { v: 17, c: [240, 90, 240, 255] }, { v: 20, c: [255, 255, 255, 255] },
+] };
+DEFAULT_PALETTES.kdp = { units: '°/km', stops: [
+  { v: -1, c: [90, 90, 90, 255] }, { v: 0, c: [130, 130, 130, 200] }, { v: 0.5, c: [40, 90, 200, 255] },
+  { v: 1, c: [40, 170, 230, 255] }, { v: 2, c: [40, 200, 80, 255] }, { v: 3, c: [245, 235, 40, 255] },
+  { v: 4, c: [245, 140, 30, 255] }, { v: 5.5, c: [230, 30, 30, 255] }, { v: 7, c: [240, 90, 240, 255] },
+  { v: 8.5, c: [255, 255, 255, 255] },
+] };
+
 // which default palette each product uses
 const PRODUCT_PALETTE = {
   cref: 'dbz', ref1km: 'dbz', reflow: 'dbz', REF: 'dbz', VEL: 'vel', SRV: 'vel', SW: 'sw', ZDR: 'zdr', RHO: 'cc',
   thp: 'thp', wmax: 'w', uh25: 'uh', wspd: 'wspd', vort: 'vort', rain: 'rain', uhtrack: 'uh', windtrack: 'wspd',
   ir: 'ir', sst: 'sst', slp: 'slp', wind10: 'hwind', efswath: 'ef',
+  mesh: 'mesh', vil: 'vil', et: 'et', kdp: 'kdp',
 };
 // GR palette "Product:" keys that fit each family
-const PAL_FAMILY = { dbz: ['BR', 'REF', 'DBZ', 'CR'], vel: ['BV', 'SRV', 'VEL', 'SR'], zdr: ['ZDR'], cc: ['CC', 'RHO'], sw: ['SW'] };
+const PAL_FAMILY = { dbz: ['BR', 'REF', 'DBZ', 'CR'], vel: ['BV', 'SRV', 'VEL', 'SR'], zdr: ['ZDR'], cc: ['CC', 'RHO'], sw: ['SW'],
+  kdp: ['KDP'], vil: ['VIL'], et: ['ET', 'EET'] };
 
 function colorAt(stops, v) {
   if (!stops.length) return [0, 0, 0, 0];

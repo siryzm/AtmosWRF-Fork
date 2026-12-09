@@ -32,6 +32,11 @@ CODECS = {
     "sst": (7.0, 1.0, "C", "Sea-surface temperature"),
     "slp": (1.6, -1407.0, "hPa", "Sea-level pressure"),
     "wind10": (2.0, 1.0, "m/s", "10 m wind (1-min sustained)"),
+    # GR2Analyst-style derived products (local addition, 2026-12-09)
+    "mesh": (50.0, 1.0, "in", "MESH: maximum estimated size of hail"),
+    "vil": (2.0, 1.0, "kg/m2", "Vertically integrated liquid"),
+    "et": (10.0, 1.0, "km", "Echo tops (18 dBZ)"),
+    "kdp": (25.0, 41.0, "deg/km", "1 km AGL specific differential phase (KDP)"),
 }
 
 TRACK_TILE = 64
@@ -215,6 +220,10 @@ def patch_products(patch, fields=None) -> dict:
     out["wspd"] = _encode(wspd, "wspd")
     z0 = cp.gradient(v0, dx, axis=1) - cp.gradient(u0, dx, axis=0)
     out["vort"] = _encode(z0, "vort")
+    try:                                                 # MESH, VIL, echo tops, KDP (never no frame over them)
+        out.update(derived_products(fields, zh))
+    except Exception:
+        log.debug("no derived products for patch %s", patch.id, exc_info=True)
     from . import hurricane
     # the simulated IR satellite in every run (its anvils, overshooting tops and cold rings), not only hurricanes
     try:
@@ -227,6 +236,75 @@ def patch_products(patch, fields=None) -> dict:
         out["sst"] = _encode(sst - 273.15, "sst", water)
         out["slp"] = _encode(hurricane.surface_pressure(env, st) / 100.0, "slp")
         out["wind10"] = _encode(hurricane.ten_metre_wind(env, st), "wind10")
+    return out
+
+
+def _layer_edges(z):
+    """Layer thicknesses (m) of levels at heights z (host array)."""
+    z = np.asarray(z, dtype=float)
+    zw = np.empty(len(z) + 1)
+    zw[1:-1] = 0.5 * (z[1:] + z[:-1])
+    zw[0] = z[0] - 0.5 * (z[1] - z[0])
+    zw[-1] = z[-1] + 0.5 * (z[-1] - z[-2])
+    return np.diff(zw)
+
+
+def derived_products(fields, z_h) -> dict:
+    """GR2Analyst-style derived products from a patch's 3-D reflectivity (dBZ), temperature (K) and KDP:
+    MESH (in, Witt et al. 1998, after warnings_auto.MESH_DBZ_BIAS), VIL (kg/m2, Greene & Clark 1972, dBZ capped at
+    56), 18 dBZ echo tops (km above the ground) and the 1 km AGL KDP (deg/km, where the echo is 20+ dBZ)."""
+    import cupy as cp
+    from .warnings_auto import MESH_DBZ_BIAS
+    dbz = fields.dbz
+    nz = dbz.shape[0]
+    z = np.asarray(z_h, dtype=float)[:nz]
+    dh = _layer_edges(z)
+    dhc = cp.asarray(dh, dtype=cp.float32)[:, None, None]
+    out = {}
+    # VIL
+    zc = cp.minimum(dbz, 56.0)
+    zlin = cp.where(dbz > 0.0, 10.0 ** (0.1 * zc), 0.0)
+    vil = (3.44e-6 * zlin ** (4.0 / 7.0) * dhc).sum(axis=0)
+    out["vil"] = _encode(vil, "vil", vil >= 0.5)
+    # echo tops: the highest level at 18+ dBZ, interpolated to the 18 dBZ crossing above it
+    hit = dbz >= 18.0
+    anyhit = hit.any(axis=0)
+    ktop = (nz - 1) - cp.argmax(hit[::-1], axis=0)
+    zt = cp.asarray(z, dtype=cp.float32)
+    k1 = cp.minimum(ktop + 1, nz - 1)
+    d0 = cp.take_along_axis(dbz, ktop[None], axis=0)[0]
+    d1 = cp.take_along_axis(dbz, k1[None], axis=0)[0]
+    frac = cp.where((k1 > ktop) & (d0 > d1), cp.clip((d0 - 18.0) / cp.maximum(d0 - d1, 1e-3), 0.0, 1.0), 0.0)
+    top = zt[ktop] + frac * (zt[k1] - zt[ktop])
+    out["et"] = _encode(top / 1000.0, "et", anyhit)
+    # MESH, with the freezing and -20 C heights from the patch's mean temperature profile
+    T = getattr(fields, "T", None)
+    if T is not None:
+        tm = cp.asnumpy(T.mean(axis=(1, 2))).astype(float) - 273.15
+        def height_of(tc):
+            below = np.nonzero(tm <= tc)[0]
+            if not len(below):
+                return None
+            k = int(below[0])
+            return float(z[0]) if k == 0 else float(np.interp(tc, [tm[k], tm[k - 1]], [z[k], z[k - 1]]))
+        h0, h20 = height_of(0.0), height_of(-20.0)
+        if h0 is not None and h20 is not None and h20 > h0:
+            wt = np.clip((z - h0) / (h20 - h0), 0.0, 1.0)
+            use = np.nonzero(wt > 0.0)[0]
+            if len(use):
+                zz = dbz[use] - cp.float32(MESH_DBZ_BIAS)
+                e = 5.0e-6 * 10.0 ** (0.084 * zz) * cp.clip((zz - 40.0) / 10.0, 0.0, 1.0)
+                shi = 0.1 * (e * cp.asarray((wt[use] * dh[use])[:, None, None], dtype=cp.float32)).sum(axis=0)
+                mesh = 2.54 * cp.sqrt(cp.maximum(shi, 0.0)) / 25.4
+                out["mesh"] = _encode(mesh, "mesh", mesh >= 0.1)
+    # KDP at 1 km above the ground
+    kdp = getattr(fields, "kdp", None)
+    if kdp is not None:
+        k1k = int(np.clip(np.searchsorted(z, 1000.0) - 1, 0, nz - 2))
+        t1 = float((1000.0 - z[k1k]) / (z[k1k + 1] - z[k1k]))
+        kd = kdp[k1k] * (1 - t1) + kdp[k1k + 1] * t1
+        d1k = dbz[k1k] * (1 - t1) + dbz[k1k + 1] * t1
+        out["kdp"] = _encode(kd, "kdp", d1k >= 20.0)
     return out
 
 

@@ -22,6 +22,8 @@ const GRID_PRODUCTS = [
   ['uhtrack', 'Storm tracks (run-max UH)'], ['windtrack', 'Wind swaths (run-max)'], ['efswath', 'EF swath (tornado winds, ≤200 m grids)'],
   ['ir', 'Satellite IR (simulated)'], ['wind10', '10 m wind (1-min sustained)'], ['slp', 'Sea-level pressure'],
   ['sst', 'Sea-surface temperature'],
+  ['mesh', 'MESH (max est. hail size)'], ['vil', 'VIL (vertically integrated liquid)'], ['et', 'Echo tops (18 dBZ)'],
+  ['kdp', 'KDP (1 km AGL)'],
 ];
 const RADAR_PRODUCTS = [
   ['REF', 'Radar: base reflectivity 0.5°'], ['VEL', 'Radar: base velocity'], ['SRV', 'Radar: storm-relative velocity'],
@@ -31,6 +33,7 @@ const LEGEND_RANGE = {
   dbz: [-10, 80, 10], vel: [-60, 60, 20], zdr: [-2, 6, 1], cc: [0.2, 1.05, 0.1], sw: [0, 20, 4], thp: [-12, 5, 3],
   w: [0, 80, 10], uh: [0, 2000, 250], wspd: [0, 55, 10], vort: [-0.05, 0.25, 0.05], rain: [0, 8, 1],
   ir: [-90, 40, 10], sst: [20, 32, 2], slp: [900, 1020, 20], hwind: [0, 75, 15], ef: [25, 100, 15],
+  mesh: [0, 4, 0.5], vil: [0, 100, 20], et: [0, 20, 4], kdp: [-1, 8, 1],
 };
 
 const S = {
@@ -1564,7 +1567,13 @@ async function onMapClick(x, y) {
   if (S.tool === 'pan') {
     const st = Metar.hit(x, y);
     if (st) { Metar.card(st.icao); return; }
-    Trop.card(Trop.hit(x, y));
+    const tc = Trop.hit(x, y);
+    if (!tc && $('showWarnings').checked) {            // inside a warning polygon: its WarnGen text (warnpanel.js)
+      const wl = !S.live && S.frameWarn ? S.frameWarn : S.run && S.run.warnings;
+      const w = WarnPanel.hit(x, y, wl);
+      if (w) { WarnPanel.open(w.id); return; }
+    }
+    Trop.card(tc);
     return;
   }
   if (S.tool === 'synsnd') { Syn.soundingAt(x, y); return; }
@@ -1824,7 +1833,7 @@ function valueAt(x, y) {
         const mm = 2 ** v - 1;
         return `${mm.toFixed(mm < 10 ? 1 : 0)} mm (${(mm / 25.4).toFixed(2)} in)`;
       }
-      return `${v.toFixed(S.product === 'vort' ? 4 : 1)} ${units}`;
+      return `${v.toFixed(S.product === 'vort' ? 4 : S.product === 'mesh' ? 2 : 1)} ${units}`;
     }
   }
   return null;
@@ -2083,6 +2092,7 @@ function bindUI() {
   $('rmNew').onclick = () => rmSave({ new_pins: true });
   $('toolLoop').onclick = () => LoopMaker.open(S.detached ? null : (S.run && S.run.run_id));
   $('toolSurvey').onclick = () => Survey.open(S.detached ? null : (S.run && S.run.run_id));
+  $('toolWarnings').onclick = () => WarnPanel.open();
   $('lat0').onchange = $('lon0').onchange = async () => { readSetupFromForm(); if (!runActive()) await recenterSetup(); };
   $('domainMode').onchange = $('domainSize').oninput = $('domainMax').oninput = $('grid').onchange = showDomain;
   $('domainSizeY').oninput = $('domainShape').onchange = showDomain;
