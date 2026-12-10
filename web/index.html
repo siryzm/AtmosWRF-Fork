@@ -742,6 +742,7 @@
       <button id="tornadoView" class="tool hidden" title="The tornado zoom in 3-D, following it: the cloud (with the funnel when the model condenses one), the pressure drop, the spin and the updraft from the finest grid, with the pressure minimum's track and the air going into it">Tornado 3-D</button>
       <button id="toolLoop" class="tool" title="Make an animated GIF loop of a radar product at a tilt over any range of volumes, framed on the map in view">Loop maker</button>
       <button id="toolWarnings" class="tool" title="Every warning of the run (SPS, SVR, TOR) as a WarnGen product you can read. Clicking inside a warning polygon on the map opens it too">Warnings</button>
+      <button id="toolGusts" class="tool" title="Every measured gust of 30 kt (35 mph) or more at the METAR stations this run, real and placed (also saved as gusts.csv / gusts.txt in the run's folder)">Gusts</button>
       <button id="toolSurvey" class="tool" title="Every tornado of the run, rated and named, with its damage survey (Google Earth, GR2Analyst placefile)">Tornado list</button>
       <button id="tornadoRemove" class="tool hidden" title="Remove the tornado zoom (its nests go, the run carries on)">✕ zoom</button>
     </div>
@@ -893,6 +894,7 @@
 <script src="/static/js/volume.js"></script>
 <script src="/static/js/survey.js"></script>
 <script src="/static/js/warnpanel.js"></script>
+<script src="/static/js/gustpanel.js"></script>
 <script src="/static/js/loopmaker.js"></script>
 <script src="/static/js/chasetab.js"></script>
 <script src="/static/js/chase/lightning.js"></script>

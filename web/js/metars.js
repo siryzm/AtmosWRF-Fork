@@ -99,7 +99,7 @@ const Metar = (() => {
       };
       txt(fmtT(s.t_c, s.us), x - 7, y - 9, '#ff6b6b', 'right');
       txt(fmtT(s.td_c, s.us), x - 7, y + 9, '#5ee07a', 'right');
-      if (s.gust) txt('G' + s.gust, x + 8, y + 9, '#ffbe3c', 'left');
+      if (s.gust) txt(`G${s.gust} (${Math.round(s.gust * 1.15078)} mph)`, x + 8, y + 9, '#ffbe3c', 'left');
       if (s.wx) txt(s.wx.split(' ')[0], x - 7, y + 22, '#7cc8ff', 'right');
     }
     g.restore();
@@ -136,9 +136,9 @@ const Metar = (() => {
     const at = tt => when(d.start_ms + tt * 1000);
     const row = (a, b) => `<div class="cyc-row"><span>${a}</span><span>${b}</span></div>`;
     const sky = o.sky.length ? o.sky.map(([c, f]) => `${COVER[c]} ${Math.round(f / 100) * 100} ft`).join(', ') : 'clear below 12,000 ft';
-    const wind = o.kt === 0 && !o.gust ? 'calm' : `${String(o.dir).padStart(3, '0')}° at ${kt2(o.kt)}` + (o.gust ? `, gusting ${o.gust} kt` : '');
+    const wind = o.kt === 0 && !o.gust ? 'calm' : `${String(o.dir).padStart(3, '0')}° at ${kt2(o.kt)}` + (o.gust ? `, gusting ${o.gust} kt (${Math.round(o.gust * 1.15078)} mph)` : '');
     const hist = d.history.map(h => `<tr><td>${at(h.t)}</td><td>${h.kt === 0 && !h.gust ? 'calm' : String(h.dir).padStart(3, '0') + '/' + h.kt + (h.gust ? 'G' + h.gust : '')}</td>` +
-      `<td>${Math.round(h.peak10)}</td><td>${fmtT(h.t_c, d.us)}/${fmtT(h.td_c, d.us)}</td><td>${h.slp.toFixed(1)}</td><td>${h.wx || ''}</td></tr>`).join('');
+      `<td>${Math.round(h.peak10)} <span class="meta">(${Math.round(h.peak10 * 1.15078)})</span></td><td>${fmtT(h.t_c, d.us)}/${fmtT(h.td_c, d.us)}</td><td>${h.slp.toFixed(1)}</td><td>${h.wx || ''}</td></tr>`).join('');
     $('metarCard').innerHTML = `<div class="cyc-head"><span class="cyc-badge" style="background:#7cc8ff">METAR</span>
       ${d.icao} <span class="metar-name">${d.name}</span><button class="cyc-x" title="Close">✕</button></div>
       <div class="metar-raw">${o.metar}</div>
@@ -158,7 +158,7 @@ const Metar = (() => {
       ${row('Rain, last hour / run', `${o.p1h.toFixed(2)} in / ${o.ptot.toFixed(2)} in`)}
       ${o.tor_km !== null && o.tor_km < 60 ? row('Nearest tornado', `${o.tor_km.toFixed(1)} km`) : ''}
       ${row('Elevation', `${Math.round(d.elev)} m (the model ground is ${Math.round(d.model_ground)} m)`)}
-      <table class="metar-hist"><tr><th>Time</th><th>Wind</th><th>Pk</th><th>${d.us ? '°F' : '°C'}</th><th>SLP</th><th>Wx</th></tr>${hist}</table>`;
+      <table class="metar-hist"><tr><th>Time</th><th>Wind</th><th>Pk kt (mph)</th><th>${d.us ? '°F' : '°C'}</th><th>SLP</th><th>Wx</th></tr>${hist}</table>`;
     const s = data && data.stations.find(q => q.icao === icao);
     if (s && s._sx !== undefined && !quiet) {
       el.style.left = Math.max(8, Math.min(s._sx + 22, el.parentElement.clientWidth - 400)) + 'px';

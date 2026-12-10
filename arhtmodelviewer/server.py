@@ -612,6 +612,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(getattr(f, "warnings", []))
             if path == "/api/frame":
                 return self._frame(q)
+            if path == "/api/gusts":
+                # the run's measured 30+ kt gusts at the METAR stations (metars.py gust list)
+                net = getattr(APP.sim, "metars", None)
+                return self._json(net.gusts_json() if net is not None else [])
             if path in ("/api/metars", "/api/metar"):
                 # the simulated METARs (metars.py): the map's station plots at a model time, or one station's
                 sim = APP.sim

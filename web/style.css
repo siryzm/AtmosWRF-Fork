@@ -523,3 +523,15 @@ aside#panel { width: 434px; min-width: 434px; flex-direction: row; }
 .wp-swatch { width: 10px; height: 26px; border-radius: 2px; flex-shrink: 0; border: 1px solid #000; }
 .wp-text { flex: 1; margin: 0; padding: var(--s3) var(--s4); overflow: auto; font: 12.5px/1.45 Consolas, "Courier New", monospace;
   white-space: pre; }
+
+/* gust list (gustpanel.js) */
+.gp-box { width: min(980px, 96vw); height: min(700px, 90vh); }
+.gp-body { flex: 1; overflow: auto; min-height: 0; padding: 0 var(--s2); }
+.gp-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.gp-table th { position: sticky; top: 0; background: var(--panel, #1b2433); text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.gp-table td { padding: 5px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.gp-table tr[data-icao] { cursor: pointer; }
+.gp-table tr[data-icao]:hover { background: var(--hover, rgba(127, 127, 127, .12)); }
+.gp-table tr.gp-strong td:nth-child(3) { color: #ffbe3c; }
+.gp-table tr.gp-svr td:nth-child(3) { color: #ff6b4a; }
+.gp-table tr.gp-sig td:nth-child(3) { color: #ff4fd8; }

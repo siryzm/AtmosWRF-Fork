@@ -50,6 +50,8 @@ CLOUD_KM = 4.0             # radius (km) of the sky a station reports
 TS_NEAR_KM, TS_VC_KM = 9.0, 16.0     # thunder at the station / in the vicinity (5 and 10 statute miles)
 CEILOMETER_FT = 12000.0
 SEA_Z0 = 2e-4
+GUST_LOG_KT = 30.0         # 10-min peak gusts this strong or more go in the run's gust list (gusts.csv, /api/gusts)
+MPH_PER_KT = 1.150779
 
 _STATIONS = None
 
@@ -136,6 +138,7 @@ class MetarNet:
         self.next_obs = None
         self.version = 0
         self._fields = None
+        self.gusts: list = []          # the gust list: one row per station per observation with a 30+ kt peak
         self.custom: list = []         # the placed stations: {"id", "name", "lat", "lon"}
         self._S = None                 # stations() with the placed ones after the real ones (table)
 
@@ -560,6 +563,17 @@ class MetarNet:
                  "metar": metar}
             s.hist.append(o)
             obs_list.append(o)
+            if gust_kt >= GUST_LOG_KT:
+                S = self.table()
+                gw = level2.utc(sim.start_ms + g10[0] * 1000.0)
+                self.gusts.append({"t": g10[0], "obs_t": t, "time": gw.strftime("%Y-%m-%d %H:%MZ"), "icao": s.icao,
+                                   "name": S["name"][s.i], "placed": self.placed(s),
+                                   "lat": round(float(S["lat"][s.i]), 4), "lon": round(float(S["lon"][s.i]), 4),
+                                   "x": s.x, "y": s.y, "kt": int(round(gust_kt)),
+                                   "mph": int(round(gust_kt * MPH_PER_KT)),
+                                   "dir": int(round(g10[4] / 10.0)) * 10 % 360 or 360,
+                                   "wind_kt": rspd, "wx": " ".join(wx), "ts": ts or vc >= 40.0, "metar": metar})
+        self._save_gusts()
         self.snaps.append((t, obs_list))
         while len(self.snaps) > HISTORY:
             self.snaps.pop(0)
@@ -571,6 +585,8 @@ class MetarNet:
             return
         if self.next_obs is not None and t < self.next_sample - SAMPLE_EVERY - 1.0:       # a rollback
             self.snaps = [s for s in self.snaps if s[0] <= t]
+            self.gusts = [g for g in self.gusts if g["obs_t"] <= t]
+            self._save_gusts()
             for s in self.st.values():
                 while s.hist and s.hist[-1]["t"] > t:
                     s.hist.pop()
@@ -590,6 +606,32 @@ class MetarNet:
             self._observe(t)
             self.next_obs = (t // OBS_EVERY + 1) * OBS_EVERY
             self._refresh_stations()        # radars or patches may have come since
+
+    # ------------------------------------------------------------ the gust list
+    def _save_gusts(self) -> None:
+        """The gust list as files in the run's folder: gusts.csv, and gusts.txt like a list of storm reports."""
+        d = getattr(self.sim, "run_dir", None)
+        if d is None or not Path(d).is_dir():
+            return
+        try:
+            rows = sorted(self.gusts, key=lambda g: g["t"])
+            cols = ["time", "icao", "name", "lat", "lon", "kt", "mph", "dir", "wind_kt", "wx", "placed", "metar"]
+            with open(Path(d) / "gusts.csv", "w", newline="", encoding="utf-8") as fh:
+                w = csv.writer(fh)
+                w.writerow(cols)
+                for g in rows:
+                    w.writerow([g[c] for c in cols])
+            lines = [f"Measured wind gusts of {GUST_LOG_KT:.0f} kt or more (10-minute peaks at the METAR stations)", ""]
+            for g in rows:
+                lines.append(f"{g['time']}  {g['icao']:<5} {g['kt']:>3} kt ({g['mph']:>3} mph) from {g['dir']:03d}  "
+                             f"{'TSTM WND GST' if g['ts'] else 'NON-TSTM WND GST'}  {g['name']}"
+                             f"{' (placed)' if g['placed'] else ''}  {g['lat']:.4f}, {g['lon']:.4f}")
+            (Path(d) / "gusts.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        except Exception:
+            pass
+
+    def gusts_json(self) -> list:
+        return [{k: (round(v / 1000.0, 2) if k in ("x", "y") else v) for k, v in g.items()} for g in self.gusts]
 
     # ------------------------------------------------------------ for the page and the placefile
     def snapshot(self, t: float | None = None):
@@ -651,8 +693,11 @@ class MetarNet:
             hover = o["metar"].replace('"', "'") + "\\n" + S["name"][s.i].replace('"', "'")
             if self.placed(s):
                 hover += " (placed)"
+            mph = lambda kt: f"{kt:.0f} kt ({kt * MPH_PER_KT:.0f} mph)"
+            hover += (f"\\nWind {o['dir']:03d} at {mph(o['kt'])}" if o["kt"] or o["gust"] else "\\nWind calm") + \
+                (f", gusts {mph(o['gust'])}" if o["gust"] else "")
             if o["best"][0] >= 1:
-                hover += f"\\nRun-max gust {o['best'][0]:.0f} kt"
+                hover += f"\\nRun-max gust {mph(o['best'][0])}"
             k = 1 if o["kt"] == 0 and not o["gust"] else min(2 + int(round(o["kt"] / 5.0)), N_ICONS)
             lines += [f"Object: {S['lat'][s.i]:.4f},{S['lon'][s.i]:.4f}", "Threshold: 250",
                       f'Icon: 0,0,{o["dir"] % 360},1,{k},"{hover}"',

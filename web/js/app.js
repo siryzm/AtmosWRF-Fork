@@ -2192,6 +2192,7 @@ function bindUI() {
   $('toolLoop').onclick = () => LoopMaker.open(S.detached ? null : (S.run && S.run.run_id));
   $('toolSurvey').onclick = () => Survey.open(S.detached ? null : (S.run && S.run.run_id));
   $('toolWarnings').onclick = () => WarnPanel.open();
+  $('toolGusts').onclick = () => GustPanel.open();
   $('lat0').onchange = $('lon0').onchange = async () => { readSetupFromForm(); if (!runActive()) await recenterSetup(); };
   $('domainMode').onchange = $('domainSize').oninput = $('domainMax').oninput = $('grid').onchange = showDomain;
   $('domainSizeY').oninput = $('domainShape').onchange = showDomain;

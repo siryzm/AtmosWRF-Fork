@@ -73,6 +73,8 @@ PERSIST = {"SPS": 3, "SVR": 3, "TOR": 2}        # looks in a row (minutes) befor
 SPS_MAX_MPH, SPS_MAX_HAIL = 55.0, 0.75          # what a special weather statement can say (below severe)
 VORTEX_R = 3000.0           # m: winds this close to a tornado or strong near-ground vortex are the TOR's, not a gust
 VORTEX_VROT = 25.0          # m/s of low-level Vrot: a near-ground vortex (tornado-strength rotation), detected or not
+LAND_MIN = 0.10             # a new polygon needs this share of land (lakes and sea: a marine warning's job, not ours)
+WARN_OVER_WATER = _os.environ.get("ARHT_WARN_WATER", "") == "1"     # 1: warn over water too, as before
 HAIL_SEP = 10000.0          # m: hail icons closer than this are one hail core (the biggest MESH is kept)
 PLACEFILE_TEXT = True       # GR2Analyst: the full WarnGen text as each polygon's hover label (warntext.py)
 TITLES = {"SPS": "SPECIAL WEATHER STATEMENT", "SVR": "SEVERE THUNDERSTORM WARNING", "TOR": "TORNADO WARNING"}
@@ -145,6 +147,7 @@ class WarningCenter:
         self.rm = None              # the Bunkers right mover: a storm's motion until its track gives one
         self._streak: dict = {}     # (storm, kind) -> looks in a row at that product or higher (PERSIST)
         self._text = None           # warntext.WarnText: each product's WarnGen-style text (made on first use)
+        self._marine: set = set()   # storms already noted as over water (_issue)
         self.hail: dict = {}        # storm -> its latest hail detection (POH, POSH, MESH; hail_json, the hail icons)
         self._announced = CLASSIC    # the run log's one line about the local warning rules (first step)
 
@@ -437,11 +440,51 @@ class WarningCenter:
     def _end(w: dict, now: float) -> None:
         w["active"], w["wall1"] = False, now
 
+    def _land_share(self, poly: np.ndarray) -> float:
+        """Share of the polygon over land: the land cover's water and lake (MODIS 17, 21) and, in hurricane
+        runs, the sea are water; outside the land-cover data (outside the US) everything counts as land."""
+        x0, y0 = poly.min(axis=0); x1, y1 = poly.max(axis=0)
+        gx, gy = np.meshgrid(np.linspace(x0, x1, 24), np.linspace(y0, y1, 24))
+        px, py = gx.ravel(), gy.ravel()
+        ins = np.array([_inside(poly, float(a), float(b)) for a, b in zip(px, py)])
+        if not ins.any():
+            return 1.0
+        px, py = px[ins], py[ins]
+        water = np.zeros(px.shape, bool)
+        env = self.sim.env
+        lc = getattr(env, "landcover", None)
+        if lc is not None:
+            lat, lon = self.sim.proj.inv(px, py)
+            water |= np.isin(lc.category(lat, lon), (17, 21))
+        ocean = getattr(env, "ocean", None)
+        if ocean is not None:
+            try:
+                water |= np.asarray(ocean.water(px, py), bool)
+            except Exception:
+                pass
+        return float(1.0 - water.mean())
+
     def _issue(self, kind: str, tags: list, s: dict, t: float, now: float, replaces: dict | None = None,
                poly=None, t1: float | None = None) -> None:
+        fresh = poly is None
+        poly = self._polygon(kind, s) if poly is None else poly
+        if fresh and not CLASSIC and not WARN_OVER_WATER:
+            try:
+                land = self._land_share(poly)
+            except Exception:
+                land = 1.0
+            if land < LAND_MIN:                 # over open water: no land warning (marine products are not made)
+                if replaces is not None and "extended" in tags:
+                    return                      # the old one runs out on its own
+                if replaces is not None:
+                    self._end(replaces, now)
+                if s["storm"] not in self._marine:
+                    self._marine.add(s["storm"])
+                    self.sim.engine.note("warning", f"storm {s['storm']}: {kind} not issued, its polygon is over "
+                                                    f"water ({land:.0%} land)")
+                return
         if replaces is not None:
             self._end(replaces, now)
-        poly = self._polygon(kind, s) if poly is None else poly
         t1 = t + SHAPE[kind][0] * 60.0 if t1 is None else t1
         anchor = (s["tx"], s["ty"]) if kind == "TOR" else (s["cx"], s["cy"])
         w = dict(id=self._next, kind=kind, tags=list(tags), storm=s["storm"], t0=t, t1=t1, wall0=now, wall1=None,
