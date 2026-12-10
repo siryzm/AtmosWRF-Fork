@@ -195,6 +195,8 @@ function applySetupToForm() {
   showGridMotion();
   $('optCor').checked = s.physics.coriolis !== false;
   $('optDrag').checked = s.physics.surface_drag !== false;
+  $('optDragScale').value = String(s.physics.drag_scale ?? 1);
+  if (!$('optDragScale').value) $('optDragScale').value = '1';
   $('optLes').checked = !!s.physics.les;
   $('optSteady').checked = !!(s.engine && s.engine.steady_environment);
   $('persist').value = s.persistence; $('persistVal').textContent = (+s.persistence).toFixed(2);
@@ -261,6 +263,7 @@ function readSetupFromForm() {
     x_km: +$('terrainX').value || 0, y_km: +$('terrainY').value || 0,
     angle_deg: +$('terrainAngle').value || 0, length_km: Math.max(0, +$('terrainLen').value || 0) } : { on: false };
   s.physics = { coriolis: $('optCor').checked, surface_drag: $('optDrag').checked, z0: 0.1,
+    drag_scale: +$('optDragScale').value || 1,
     mp_physics: +$('physMp').value, suite: $('physSuite').value || null, les: $('optLes').checked,
     soil_moisture: +$('soilMoist').value, vegetation: +$('vegFrac').value };
   s.engine = { steady_environment: $('optSteady').checked };

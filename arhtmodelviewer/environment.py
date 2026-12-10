@@ -101,6 +101,7 @@ class PhysicsOptions:
     mix_isotropic: int = 0          # 1 = one mixing length (dx dy dz)^(1/3) instead of dx horizontally
     surface_drag: bool = True       # bulk drag on the lowest level (isfflx=0, tke_drag_coefficient)
     z0: float = 0.1                 # roughness length (m) for the drag coefficient
+    drag_scale: float = 1.0         # the land's drag coefficient times this (Physics tab "Friction strength")
     coriolis: bool = True
     latitude: float = 35.0
     epssm: float = 0.5
@@ -330,7 +331,8 @@ class Environment:
     def drag_coefficient(self, z0):
         """Neutral bulk drag coefficient of the lowest level over roughness z0 (m): (k / ln(z1 / z0))^2."""
         z1 = float(self.z_h[0])
-        return (0.4 / np.log(np.maximum(z1 / np.maximum(z0, 1.0e-5), 1.5))) ** 2
+        scale = float(getattr(self.physics, "drag_scale", 1.0))
+        return scale * (0.4 / np.log(np.maximum(z1 / np.maximum(z0, 1.0e-5), 1.5))) ** 2
 
     # ----------------------------------------------------------- states
     LBC_INTERVAL = 900.0      # s between boundary-table times when air masses move

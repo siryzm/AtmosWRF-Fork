@@ -586,6 +586,7 @@ class Simulation:
                                   "(turn Coriolis on, Physics tab)")
         phys = PhysicsOptions(latitude=lat, coriolis=ph.get("coriolis", False),
                               surface_drag=ph.get("surface_drag", True), z0=float(ph.get("z0", 0.1)),
+                              drag_scale=max(0.25, min(1.5, float(ph.get("drag_scale", 1.0) or 1.0))),
                               mp_physics=self._microphysics(ph), suite=self._suite(ph), les=bool(ph.get("les")),
                               soil_moisture=float(ph.get("soil_moisture", 0.25)),
                               vegetation=float(ph.get("vegetation", 50.0)))
@@ -948,6 +949,8 @@ class Simulation:
             ground = "free-slip ground"
         elif getattr(env, "roughness", None) is not None:
             ground = f"ground friction over the land cover (mean Cd {env.cd:.4f})"
+            if abs(env.physics.drag_scale - 1.0) > 1e-6:
+                ground += f" at {env.physics.drag_scale:.0%} strength"
         else:
             ground = f"ground friction (z0 {env.physics.z0:g} m, Cd {env.cd:.4f})"
         return f"built-in core: {mp}, 1.5-order TKE, {ground}"
