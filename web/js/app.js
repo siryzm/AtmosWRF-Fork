@@ -19,7 +19,7 @@ const GRID_PRODUCTS = [
   ['cref', 'Composite reflectivity'], ['ref1km', '1 km AGL reflectivity'], ['reflow', 'Lowest-level reflectivity'],
   ['thp', 'Surface θ′ (cold pools)'], ['wmax', 'Max updraft'], ['uh25', '2–5 km updraft helicity'],
   ['wspd', 'Lowest-level wind'], ['vort', 'Lowest-level vorticity'], ['rain', 'Accumulated rain'],
-  ['uhtrack', 'Storm tracks (run-max UH)'], ['windtrack', 'Wind swaths (run-max)'], ['efswath', 'EF swath (tornado winds, ≤200 m grids)'],
+  ['uhtrack', 'Storm tracks (run-max UH)'], ['windtrack', 'Wind swaths (run-max)'], ['hailtrack', 'Hail swaths (run-max MESH)'], ['efswath', 'EF swath (tornado winds, ≤200 m grids)'],
   ['ir', 'Satellite IR (simulated)'], ['wind10', '10 m wind (1-min sustained)'], ['slp', 'Sea-level pressure'],
   ['sst', 'Sea-surface temperature'],
   ['mesh', 'MESH (max est. hail size)'], ['vil', 'VIL (vertically integrated liquid)'], ['et', 'Echo tops (18 dBZ)'],
@@ -77,7 +77,8 @@ async function boot() {
   Fronts.init(d.boundary_kinds);
   for (const [k, g] of Object.entries(d.grids)) $('grid').add(new Option(`${g.label}  (dt ${g.dt} s, ${g.nz} levels)`, k));
   fillPhysics(d);
-  for (const [k, l] of GRID_PRODUCTS.concat(RADAR_PRODUCTS)) $('product').add(new Option(l, k));
+  for (const [k, l] of RADAR_PRODUCTS.concat(GRID_PRODUCTS)) $('product').add(new Option(l, k));   // radar first
+  $('product').value = S.product;
   S.soundingFiles = await getJSON('/api/soundings');
   fillSoundingList('');
   fillPocketList('');
@@ -808,10 +809,11 @@ function showPollLinks(p) {
   $('placeLtg').textContent = base + 'lightning.txt';
   $('placeSurvey').textContent = base + 'survey.txt';
   $('placeHail').textContent = base + 'hail.txt';
+  $('placeLsr').textContent = base + 'lsr.txt';
   // every link in one go, for this PC and for each network address, to paste to friends
   $('copyPlacefiles').onclick = async () => {
     const files = [['Lightning', 'lightning.txt'], ['Warnings', 'warnings.txt'], ['METARs', 'metars.txt'],
-      ['UH tracks', 'uhtrack.txt'], ['Wind swaths', 'windtrack.txt'], ['Damage survey', 'survey.txt'], ['Hail', 'hail.txt']];
+      ['UH tracks', 'uhtrack.txt'], ['Wind swaths', 'windtrack.txt'], ['Damage survey', 'survey.txt'], ['Hail', 'hail.txt'], ['Storm reports', 'lsr.txt']];
     const bases = ((p && p.lan) || []).length ? p.lan : [base];
     const text = bases.map(b => [`GR2Analyst polling: ${b}`, ...files.map(([n, f]) => `${n}: ${b}${f}`)].join('\n'))
       .join('\n\n');
@@ -1262,6 +1264,9 @@ function drawOverlay(g, m) {
   // the hail detection icons (warnings_auto.hail_json): GR2Analyst-style triangles, filled at 50 %+ POSH
   const hailList = !S.live && S.frameHail ? S.frameHail : run && run.hail;
   if ($('showHail').checked && hailList) drawHail(g, m, hailList);
+  // the local storm reports that had come in by then (reports.py; reportpanel.js draws them)
+  const reps = shownReports();
+  if (reps.length) ReportDots.draw(g, m, reps);
   drawBrushes(g, m);
   drawPockets(g, m);
   drawDomainShape(g, m);
@@ -1582,6 +1587,8 @@ async function onMapClick(x, y) {
   if (S.tool === 'pan') {
     const st = Metar.hit(x, y);
     if (st) { Metar.card(st.icao); return; }
+    const rp = ReportDots.hit(x, y, shownReports());       // a storm report's dot: its LSR (reportpanel.js)
+    if (rp) { ReportPanel.open(rp.id); return; }
     const tc = Trop.hit(x, y);
     if (!tc && $('showWarnings').checked) {            // inside a warning polygon: its WarnGen text (warnpanel.js)
       const wl = !S.live && S.frameWarn ? S.frameWarn : S.run && S.run.warnings;
@@ -1713,6 +1720,12 @@ function drawHail(g, m, list) {
     }
     g.restore();
   }
+}
+function shownReports() {
+  if (!$('showReports') || !$('showReports').checked || !S.run || !S.run.reports) return [];
+  if (S.live || !S.frames.length) return S.run.reports;
+  const fr = S.frames[S.frameIdx < 0 ? S.frames.length - 1 : Math.min(S.frameIdx, S.frames.length - 1)];
+  return S.run.reports.filter(r => r.t_arr <= fr.t);
 }
 function hailAt(x, y) {
   if (!$('showHail').checked) return null;
@@ -1857,6 +1870,8 @@ function onHover(x, y) {
   if (v) txt += `\n${v}`;
   const h = hailAt(x, y);
   if (h) txt += `\nHail, storm ${h.storm}: POH ${h.poh}%  POSH ${h.posh}%  MESH ${h.mesh.toFixed(2)} in`;
+  const rp = ReportDots.hit(x, y, shownReports());
+  if (rp) txt += `\n${rp.event}${rp.magtxt ? ' ' + rp.magtxt : ''} ${ReportDots.when(rp)}, ${rp.city} ${rp.st} (${rp.source.toLowerCase()})\n${rp.remarks}`;
   $('readout').textContent = txt;
 }
 
@@ -2193,6 +2208,7 @@ function bindUI() {
   $('toolSurvey').onclick = () => Survey.open(S.detached ? null : (S.run && S.run.run_id));
   $('toolWarnings').onclick = () => WarnPanel.open();
   $('toolGusts').onclick = () => GustPanel.open();
+  $('toolReports').onclick = () => ReportPanel.open();
   $('lat0').onchange = $('lon0').onchange = async () => { readSetupFromForm(); if (!runActive()) await recenterSetup(); };
   $('domainMode').onchange = $('domainSize').oninput = $('domainMax').oninput = $('grid').onchange = showDomain;
   $('domainSizeY').oninput = $('domainShape').onchange = showDomain;
@@ -2280,6 +2296,7 @@ function bindUI() {
   $('showLightning').onchange = () => map.redraw();
   $('showWarnings').onchange = () => map.redraw();
   $('showHail').onchange = () => map.redraw();
+  $('showReports').onchange = () => map.redraw();
   $('showStarts').onchange = () => map.redraw();
   // a TDWR's velocities come folded (its Nyquist is ~20 m/s): dealiasing off by default for one
   // the world radars into GR2Analyst's own site list (gr2sites.py): one Windows permission prompt

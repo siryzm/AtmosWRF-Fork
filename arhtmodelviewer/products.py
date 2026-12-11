@@ -37,6 +37,7 @@ CODECS = {
     "vil": (2.0, 1.0, "kg/m2", "Vertically integrated liquid"),
     "et": (10.0, 1.0, "km", "Echo tops (18 dBZ)"),
     "posh": (2.0, 1.0, "%", "POSH: probability of severe hail"),
+    "hailtrack": (50.0, 1.0, "in", "Hail swaths: the run-max MESH (sim._update_hail_swath)"),
     "kdp": (25.0, 41.0, "deg/km", "1 km AGL specific differential phase (KDP)"),
 }
 

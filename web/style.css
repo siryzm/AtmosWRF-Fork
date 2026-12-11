@@ -535,3 +535,10 @@ aside#panel { width: 434px; min-width: 434px; flex-direction: row; }
 .gp-table tr.gp-strong td:nth-child(3) { color: #ffbe3c; }
 .gp-table tr.gp-svr td:nth-child(3) { color: #ff6b4a; }
 .gp-table tr.gp-sig td:nth-child(3) { color: #ff4fd8; }
+
+/* storm reports (reportpanel.js) */
+.rp-sym { flex-shrink: 0; width: 16px; height: 16px; margin-top: 2px; }
+.rp-mag { font-weight: 600; color: #ffbe3c; }
+.rp-pnsbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; font-family: "Segoe UI", sans-serif; }
+#rpPnsText { white-space: pre; }
+#rpPnsBtn.active { background: rgba(80, 140, 255, .3); }

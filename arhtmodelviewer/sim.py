@@ -150,6 +150,7 @@ def _debug_gpu_fault():
 # s of model time between updates of the run-max swaths (storm tracks, wind swaths), whatever the
 # map's frame interval: ~200 m of a storm's travel, under a grid cell at every grid
 SWATH_EVERY = 10.0
+HAIL_SWATH_EVERY = 20.0      # s of model time between hail-swath updates (from the radar fields)
 # the run's lightning (Simulation._lightning_step): every LTG_EVERY s of model time the McCaul et al. (2009) flash
 # rates (chase.lightning) sampled into cloud-to-ground strikes (LTG_CG of the flashes), each at its own model time,
 # kept for the whole run and in run_dir/lightning.csv, for the map's live view and its replay
@@ -514,6 +515,8 @@ class Simulation:
         self.tor_paths: dict = {}               # tornado tracks: id -> points (t, x, y, wind, Vrot, CC, EF)
         from .warnings_auto import WarningCenter
         self.warnings = WarningCenter(self)     # SPS / SVR / TOR polygons on the storms (warnings_auto.py)
+        from .reports import StormReports
+        self.reports = StormReports(self)       # local storm reports and the PNS (reports.py)
         from .metars import MetarNet
         self.metars = MetarNet(self)            # METARs at the real ASOS sites around the run (metars.py)
         self.metars.set_custom(s.get("metar_sites") or [])     # ... and the user's placed stations
@@ -1734,6 +1737,21 @@ class Simulation:
                                 self._record_tornadoes(eng.t)
                                 if not self._hurricane().get("on"):      # no SVR / TOR polygons on a hurricane
                                     self.warnings.step(fields_cache, eng.t)
+                                self._update_hail_swath(fields_cache)       # run-max MESH (hail swaths)
+                                try:
+                                    self.reports.step(fields_cache, eng.t)      # storm reports (reports.py)
+                                except Exception as exc:     # a report must never stop the run
+                                    if not getattr(self, "_reports_failed", False):
+                                        self._reports_failed = True
+                                        log.exception("storm reports failed")
+                                        eng.note("error", f"storm reports: {exc}")
+                        try:
+                            self.reports.tick(eng.t)        # reports coming in, gusts, flooding, the PNS
+                        except Exception as exc:
+                            if not getattr(self, "_reports_failed", False):
+                                self._reports_failed = True
+                                log.exception("storm reports failed")
+                                eng.note("error", f"storm reports: {exc}")
                         try:
                             self.metars.step(fields_cache, eng.t)
                         except Exception as exc:           # an observation must never stop the run
@@ -1797,6 +1815,12 @@ class Simulation:
                 # fails the same way, so the server restarts (see __main__.supervise)
                 restart_after_gpu_fault(self, exc)
             self.status = "error"
+        try:                                   # the reports still coming in arrive, and the final PNS goes out
+            if self.engine is not None:
+                with self.lock:
+                    self.reports.finish(self.engine.t)
+        except Exception:
+            log.exception("storm reports: final PNS")
         self._autosave(wait=True)
         try:                                    # the tornado list and damage survey (survey.py) in its folder
             from .survey import Survey
@@ -2780,7 +2804,7 @@ class Simulation:
         for name, lst in per.items():
             fr.products[name] = products.compress(products.pack_frame_product(eng.t, name, lst))
         # storm-track swaths live on world tiles, so they stay after a patch moves on (_update_swaths)
-        for dst in ("uhtrack", "windtrack"):
+        for dst in ("uhtrack", "windtrack", "hailtrack"):
             blob = self.tracks.pack(eng.t, dst, dx)
             if blob is not None:
                 fr.products[dst] = products.compress(blob)
@@ -3014,6 +3038,40 @@ class Simulation:
                 out.extend(f'Text: {lat[i]:.4f}, {lon[i]:.4f}, 1, "+"' for i in sel)
         return nl.join(out) + nl
 
+    def _update_hail_swath(self, fields_cache) -> None:
+        """Hail swaths: the run-max MESH (hailcalc.py, as the MESH product, the warnings and the hail icons use
+        it) on the same world tiles as the storm tracks and wind swaths, every HAIL_SWATH_EVERY s of model time
+        from the radar fields; like GR2Analyst's MESH tracks.  Local addition, 2026-12-11."""
+        t = self.engine.t
+        nxt = getattr(self, "_next_hail_swath", 0.0)
+        if nxt - HAIL_SWATH_EVERY <= t < nxt:
+            return
+        self._next_hail_swath = t + HAIL_SWATH_EVERY
+        try:
+            from . import hailcalc
+            dx = self.env.grid.dx
+            ox = int(round(self.env.offset[0] / dx))
+            oy = int(round(self.env.offset[1] / dx))
+            z = np.asarray(self.env.z_h, float)
+            for p in self.engine.patches:
+                f = fields_cache.get(p.id) if fields_cache else None
+                if f is None or f.nx != p.rect.nx or getattr(f, "T", None) is None:
+                    continue
+                if float(f.dbz.max()) < 40.0:                 # nothing that could make hail
+                    continue
+                h0, h20 = hailcalc.levels(f.T, z[:f.dbz.shape[0]])
+                if h0 is None or h20 is None:
+                    continue
+                m = hailcalc.mesh(hailcalc.shi(f.dbz, z[:f.dbz.shape[0]], h0, h20))
+                codes = products._encode(m, "hailtrack", m >= 0.25)       # from pea size
+                r = p.rect
+                self.tracks.update("hailtrack", Rect(r.i0 + ox, r.j0 + oy, r.nx, r.ny), codes)
+        except Exception as exc:              # a swath must never stop the run
+            if not getattr(self, "_hail_swath_failed", False):
+                self._hail_swath_failed = True
+                log.exception("hail swath failed")
+                self.engine.note("error", f"hail swaths: {exc}")
+
     def _update_swaths(self):
         """The run-max swaths, every SWATH_EVERY s of model time: storm tracks (2-5 km UH) and wind
         swaths on world tiles that outlive the patches, and the run's strongest UH (when and where)
@@ -3141,5 +3199,7 @@ class Simulation:
             d["cyclones"] = [self._cyclone_json(c) for c in self.cyclones]
             d["warnings"] = self.warnings.to_json()
             d["hail"] = self.warnings.hail_json()
+            d["reports"] = self.reports.to_json()
+            d["reports_version"] = self.reports.version
             d["metars_version"] = self.metars.version
         return d

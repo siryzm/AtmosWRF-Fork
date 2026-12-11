@@ -578,6 +578,7 @@
       <p class="hint">Lightning (cloud-to-ground strikes, the last 3 model minutes): Placefile Manager → + → <code id="placeLtg"></code>.</p>
       <p class="hint">Damage survey (the run's tornado tracks, EF-coloured): Placefile Manager → + → <code id="placeSurvey"></code>.</p>
       <p class="hint">Hail detection (triangles with POH, POSH and MESH): Placefile Manager → + → <code id="placeHail"></code>.</p>
+      <p class="hint">Storm reports (SPC-coloured icons, the LSR on hover): Placefile Manager → + → <code id="placeLsr"></code>.</p>
       <div class="row buttons"><button id="copyPlacefiles" title="Copies the polling feed and every placefile link, for this PC and for other computers on your network, ready to paste to friends">Copy all feed &amp; placefile links</button></div>
       <p class="hint">Other computers reach the feed and placefiles through the network addresses above (or Tailscale), not through chase mode's internet link.</p>
     </section>
@@ -729,6 +730,7 @@
       <label class="chk"><input id="showCounties" type="checkbox" checked> Counties</label>
       <label class="chk" title="The automatic warnings on the run's storms: special weather statements, severe thunderstorm and tornado warnings, PDS and tornado emergencies (also a GR2Analyst placefile, Radar tab)"><input id="showWarnings" type="checkbox" checked> Warnings</label>
       <label class="chk" title="Hail detection icons, as GR2Analyst draws the NEXRAD hail algorithm's: a triangle on each storm with a 10 %+ probability of hail (POH), filled green from a 50 % probability of severe hail (POSH), sized and labelled by MESH. Hover one for the numbers. Also a GR2Analyst placefile (Radar tab)"><input id="showHail" type="checkbox" checked> Hail</label>
+      <label class="chk" title="Local storm reports as they come in (SPC colours: tornado red, hail green, wind blue; squares are measured gusts, black symbols 2&quot;+ hail or 75 mph+ winds, diamonds flash flooding and heavy rain). Hover one for the report, click it for the LSR"><input id="showReports" type="checkbox" checked> Reports</label>
       <label class="chk" title="Simulated METARs at the real ASOS / AWOS airports around the run, every 10 model minutes: wind barb, temperature (red), dewpoint (green), gust (orange), weather (blue). Click a station for its full observation, its peak gusts and its last hours (also a GR2Analyst placefile, Radar tab)"><input id="showMetars" type="checkbox" checked> METARs</label>
       <label class="chk" title="Each tornado's path, colored by its estimated EF rating, as an NWS office rates one off the radar: the 0.5° Vrot (33 kt EF1, 42 EF2, 52 EF3, 63 EF4, 74 EF5), at least EF1 with a debris signature (CC under 0.80), no higher than EF3 without one"><input id="showTorTracks" type="checkbox" checked> Tornado tracks</label>
         <label class="chk" title="Simulated lightning: cloud-to-ground strikes from the model's own storms (McCaul et al. 2009 flash rates), shown live for 90 s each"><input id="showLightning" type="checkbox" checked> Lightning</label>
@@ -743,6 +745,7 @@
       <button id="toolLoop" class="tool" title="Make an animated GIF loop of a radar product at a tilt over any range of volumes, framed on the map in view">Loop maker</button>
       <button id="toolWarnings" class="tool" title="Every warning of the run (SPS, SVR, TOR) as a WarnGen product you can read. Clicking inside a warning polygon on the map opens it too">Warnings</button>
       <button id="toolGusts" class="tool" title="Every measured gust of 30 kt (35 mph) or more at the METAR stations this run, real and placed (also saved as gusts.csv / gusts.txt in the run's folder)">Gusts</button>
+      <button id="toolReports" class="tool" title="Local storm reports (LSRs) from spotters, amateur radio, emergency managers, law enforcement, the public and ASOS/AWOS, and the Public Information Statements (peak gusts, rainfall totals)">Reports</button>
       <button id="toolSurvey" class="tool" title="Every tornado of the run, rated and named, with its damage survey (Google Earth, GR2Analyst placefile)">Tornado list</button>
       <button id="tornadoRemove" class="tool hidden" title="Remove the tornado zoom (its nests go, the run carries on)">✕ zoom</button>
     </div>
@@ -895,6 +898,7 @@
 <script src="/static/js/survey.js"></script>
 <script src="/static/js/warnpanel.js"></script>
 <script src="/static/js/gustpanel.js"></script>
+<script src="/static/js/reportpanel.js"></script>
 <script src="/static/js/loopmaker.js"></script>
 <script src="/static/js/chasetab.js"></script>
 <script src="/static/js/chase/lightning.js"></script>

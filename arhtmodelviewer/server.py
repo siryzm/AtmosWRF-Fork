@@ -612,6 +612,21 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(getattr(f, "warnings", []))
             if path == "/api/frame":
                 return self._frame(q)
+            if path in ("/api/reports", "/api/reports/text", "/api/reports/pns"):
+                # the run's local storm reports and Public Information Statements (reports.py)
+                rp = getattr(APP.sim, "reports", None)
+                if path == "/api/reports":
+                    return self._json(rp.to_json() if rp is not None else [])
+                if path == "/api/reports/pns":
+                    return self._json(list(rp.pns) if rp is not None else [])
+                try:
+                    rid = int(q.get("id", ""))
+                except ValueError:
+                    return self._error(400, "id: a report number")
+                txt = rp.text_of(rid) if rp is not None else None
+                if txt is None:
+                    return self._error(404, "no such report")
+                return self._send(200, txt.encode(), "text/plain; charset=utf-8")
             if path == "/api/gusts":
                 # the run's measured 30+ kt gusts at the METAR stations (metars.py gust list)
                 net = getattr(APP.sim, "metars", None)
@@ -1154,6 +1169,17 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 body = "Title: Atmos-WRF damage survey\nRefreshSeconds: 60\n"
             return self._send(200, body.encode(), "text/plain")
+        if parts[0].lower() == "lsr.txt" and len(parts) == 1:
+            # the local storm reports (reports.py): SPC-coloured icons, the LSR on hover
+            from . import reports
+            host = self.headers.get("Host") or f"127.0.0.1:{_NET['port']}"
+            icon = f"http://{host}/poll/lsr-icons.png"
+            rp = getattr(sim, "reports", None) if sim is not None else None
+            body = rp.placefile(icon) if rp is not None and rp._wt is not None else reports.empty_placefile(icon)
+            return self._send(200, body.encode(), "text/plain")
+        if parts[0].lower() == "lsr-icons.png" and len(parts) == 1:
+            from . import reports
+            return self._send(200, reports.icon_sheet(), "image/png", cache=True)
         if parts[0].lower() == "metar-barbs.png" and len(parts) == 1:
             from . import metars
             return self._send(200, metars.barb_sheet(), "image/png", cache=True)
@@ -1285,6 +1311,18 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path == "/api/update/restart":
                 return self._update_restart(body)
+            if path == "/api/reports/pns":
+                # a preliminary Public Information Statement now (reports.py)
+                sim = APP.sim
+                if sim is None or getattr(sim, "reports", None) is None or sim.engine is None:
+                    return self._error(409, "no run")
+                if not sim.lock.acquire(timeout=10.0):
+                    return self._error(503, "the run is busy, try again")
+                try:
+                    txt = sim.reports.issue_pns(sim.engine.t, final=False)
+                finally:
+                    sim.lock.release()
+                return self._json({"text": txt, "pns": list(sim.reports.pns)})
             if path == "/api/sounding/load":
                 from .sim import load_sounding
                 spec = body.get("spec", {})
