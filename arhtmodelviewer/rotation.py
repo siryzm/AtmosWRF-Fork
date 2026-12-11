@@ -1,16 +1,16 @@
 """Rotation detections like the NEXRAD algorithms GR2Analyst draws: mesocyclones (MDA, yellow circles sized and
-thickened by strength rank) and tornado vortex signatures (TDA: TVS red filled triangles, elevated ETVS hollow
-ones), from the model's own winds around each storm the warnings assess.  Local addition, 2026-12-11.
+thickened by strength rank) and tornado vortex signatures (red triangles: filled once the tracker has confirmed
+the tornado, outlined before), from the model's own winds around each storm the warnings assess.  Local addition, 2026-12-11.
 
 * Mesocyclone: at each level up to MESO_TOP, the strongest rotational velocity on mesocyclone-sized discs
   (MESO_RADIUS: Vrot = mean vorticity x R / 2, what a radar's couplet reads at that scale) near the storm's
   updraft.  Its base and top are where that profile stays at MESO_VROT_MIN or more (contiguous about its peak); a
   detection needs MESO_DEPTH_MIN of depth.  The strength rank (1-25) follows the MDA's idea: the stronger the
   rotation, the higher, ~6 kt of Vrot a rank (rank 5, ~30 kt, is where the MDA's circles turn thick -- "meso").
-* TVS: the gate-to-gate scale circulation (radar.lowlevel_vrot, TVS_RADIUS discs in the lowest km): a TVS when its
-  delta-V (2 Vrot) reaches TVS_DV (TDA's 36 m/s) and the rotation is deep (the mesocyclone reaches 3 km or the
-  gate-scale rotation 2-4 km up is half as strong), or a tornado the tracker has confirmed is there; an ETVS when
-  the gate-scale rotation 2-4 km up reaches TVS_DV but the lowest km's is under TVS_LL_DV (TDA's 25 m/s).
+* TVS: every tornado the run's tornado tracker has found (radar.TornadoTracker: the same detection that draws the
+  tornado tracks and their EF estimates), where it is -- so the triangles sit on the tracks.
+* The mesocyclone is centred on the storm's rotating updraft (2-5 km rotation where the updraft is MESO_W or more,
+  as updraft helicity finds it), so gust-front and inflow shear are not taken for one.
 """
 from __future__ import annotations
 
@@ -24,10 +24,10 @@ MESO_SEARCH = 8000.0       # m from the storm's updraft
 MESO_VROT_MIN = 8.0        # m/s: rotation this strong or more counts toward the depth
 MESO_DEPTH_MIN = 2000.0    # m of depth for a detection
 MESO_RANK_MIN = 3          # weaker circulations (under ~18 kt) are not shown
+MESO_LAYER = (2000.0, 5000.0)   # m: where the rotating updraft is looked for (as updraft helicity)
+MESO_W = 5.0               # m/s of updraft for a rotating updraft
 KT = 1.943844
 RANK_KT = 6.0              # kt of Vrot a strength rank
-TVS_DV = 36.0              # m/s of gate-to-gate delta-V (2 Vrot): TDA's TVS threshold
-TVS_LL_DV = 25.0           # m/s in the lowest km: under this with TVS_DV aloft it is an ETVS
 
 
 def _discmax(z2d, rad: float, dx: float):
@@ -40,11 +40,12 @@ def _discmax(z2d, rad: float, dx: float):
     return ndimage.convolve(z2d, disc, mode="nearest") * (0.5 * max(rad, dx))
 
 
-def detect(f, z_h, x: float, y: float, vrot_ll: float, tornado: bool, storm: int, t: float) -> dict | None:
-    """One storm's rotation detection (or None) from its radar fields ``f`` (radar.PatchRadarFields) around its
-    updraft at world (x, y); ``vrot_ll``: its lowest-km gate-scale Vrot (m/s, radar.lowlevel_vrot)."""
+def detect(f, z_h, x: float, y: float, storm: int, t: float) -> dict | None:
+    """One storm's mesocyclone (or None) from its radar fields ``f`` (radar.PatchRadarFields) near its updraft at
+    world (x, y).  As the MDA looks for a rotating updraft, not any shear: the circulation's centre is where the
+    2-5 km rotation (mesocyclone-sized discs) and the updraft (MESO_W) coincide -- not gust-front or inflow
+    shear -- and its base, top and strength come from the rotation profile over that spot."""
     import cupy as cp
-    from . import radar as rd
     dx = float(f.dx)
     cyc = float(getattr(f, "cyc", 1.0))
     i, j = int((x - f.x0) / dx), int((y - f.y0) / dx)
@@ -53,62 +54,64 @@ def detect(f, z_h, x: float, y: float, vrot_ll: float, tornado: bool, storm: int
     z = np.asarray(z_h, float)
     ktop = min(int(np.searchsorted(z, MESO_TOP)) + 1, f.uc.shape[0])
     rad = max(MESO_RADIUS, 2.5 * dx)
-    gate = max(rd.TVS_RADIUS, 2.5 * dx)
     ny_, nx_ = f.uc[0][sl].shape
     jj, ii = np.mgrid[0:ny_, 0:nx_]
     cj, ci = j - sl[0].start, i - sl[1].start
     inside = cp.asarray(((jj - cj) ** 2 + (ii - ci) ** 2) * dx * dx <= MESO_SEARCH ** 2)
-    prof = np.zeros(ktop)
-    where = [None] * ktop
-    gate_aloft = 0.0
+    wc = getattr(f, "wc", None)
+    vr = []
+    score = cp.zeros((ny_, nx_), dtype=cp.float32)
     for k in range(ktop):
         u, v = f.uc[k][sl], f.vc[k][sl]
         zeta = cyc * (cp.gradient(v, dx, axis=1) - cp.gradient(u, dx, axis=0))
-        vr = cp.where(inside, _discmax(zeta, rad, dx), -1.0e9)
-        kb = int(cp.argmax(vr))
-        prof[k] = float(vr.ravel()[kb])
-        where[k] = divmod(kb, nx_)
-        if 2000.0 <= z[k] <= 4000.0:
-            gv = cp.where(inside, _discmax(zeta, gate, dx), -1.0e9)
-            gate_aloft = max(gate_aloft, float(gv.max()))
-    kp = int(np.argmax(prof))
+        vk = _discmax(zeta, rad, dx)
+        vr.append(vk)
+        if MESO_LAYER[0] <= z[k] <= MESO_LAYER[1]:
+            up = (wc[k][sl] >= MESO_W) if wc is not None else True
+            score += cp.where(up & inside, cp.maximum(vk, 0.0), 0.0)
+    kb = int(cp.argmax(score))
+    if float(score.ravel()[kb]) <= 0.0:
+        return None                                  # no rotating updraft
+    wj, wi = divmod(kb, nx_)
+    # the rotation profile over the rotating updraft (the strongest within a disc's radius of it)
+    m = max(int(math.ceil(rad / dx)), 1)
+    blk = (slice(max(wj - m, 0), wj + m + 1), slice(max(wi - m, 0), wi + m + 1))
+    prof = np.array([float(vk[blk].max()) for vk in vr])
+    lay = [k for k in range(ktop) if MESO_LAYER[0] <= z[k] <= MESO_LAYER[1]]
+    kp = max(lay, key=lambda k: prof[k]) if lay else int(np.argmax(prof))
     if prof[kp] < MESO_VROT_MIN:
-        meso = None
-    else:
-        k0 = kp
-        while k0 > 0 and prof[k0 - 1] >= MESO_VROT_MIN:
-            k0 -= 1
-        k1 = kp
-        while k1 < ktop - 1 and prof[k1 + 1] >= MESO_VROT_MIN:
-            k1 += 1
-        base, top = float(z[k0]), float(z[k1])
-        rank = min(int(prof[kp] * KT / RANK_KT), 25)
-        meso = dict(base=base, top=top, depth=top - base, rank=rank, vrot=float(prof[kp]),
-                    vrot_ll=float(prof[:max(int(np.searchsorted(z, 1000.0)), 1)].max()))
-        if meso["depth"] < MESO_DEPTH_MIN or rank < MESO_RANK_MIN:
-            meso = None
-    # where to draw it: the mesocyclone's centre at its lowest strong level (or the storm's updraft)
-    if meso is not None:
-        kl = next((k for k in range(ktop) if prof[k] >= MESO_VROT_MIN), kp)
-        wj, wi = where[kl]
-        mx, my = f.x0 + (sl[1].start + wi + 0.5) * dx, f.y0 + (sl[0].start + wj + 0.5) * dx
-    else:
-        mx, my = x, y
-    dv_ll, dv_up = 2.0 * vrot_ll, 2.0 * gate_aloft
-    tvs = None
-    deep = (meso is not None and meso["top"] >= 3000.0) or gate_aloft >= 0.5 * vrot_ll
-    if tornado or (dv_ll >= TVS_DV and deep):
-        tvs = "TVS"
-    elif dv_up >= TVS_DV and dv_ll < TVS_LL_DV:
-        tvs = "ETVS"
-    if meso is None and tvs is None:
         return None
-    out = dict(storm=storm, t=t, x=float(mx), y=float(my), tvs=tvs, dv_ll=round(dv_ll * KT), dv_up=round(dv_up * KT))
-    if meso is not None:
-        out.update(rank=meso["rank"], vrot_kt=round(meso["vrot"] * KT), base_km=round(meso["base"] / 1000.0, 1),
-                   top_km=round(meso["top"] / 1000.0, 1), depth_km=round(meso["depth"] / 1000.0, 1))
-    else:
-        out.update(rank=0, vrot_kt=0, base_km=None, top_km=None, depth_km=None)
+    k0 = kp
+    while k0 > 0 and prof[k0 - 1] >= MESO_VROT_MIN:
+        k0 -= 1
+    k1 = kp
+    while k1 < ktop - 1 and prof[k1 + 1] >= MESO_VROT_MIN:
+        k1 += 1
+    base, top = float(z[k0]), float(z[k1])
+    vmax = float(prof[k0:k1 + 1].max())
+    rank = min(int(vmax * KT / RANK_KT), 25)
+    if top - base < MESO_DEPTH_MIN or rank < MESO_RANK_MIN:
+        return None
+    mx = f.x0 + (sl[1].start + wi + 0.5) * dx
+    my = f.y0 + (sl[0].start + wj + 0.5) * dx
+    return dict(kind="meso", storm=storm, t=t, x=float(mx), y=float(my), tvs=None, rank=rank,
+                vrot_kt=round(vmax * KT), base_km=round(base / 1000.0, 1), top_km=round(top / 1000.0, 1),
+                depth_km=round((top - base) / 1000.0, 1))
+
+
+def tvs_list(sim, t: float) -> list:
+    """TVS icons: the tornadoes the run's tornado tracker has found right now (radar.TornadoTracker, the same
+    detection that draws the tornado tracks and their EF estimates), each where it is."""
+    from . import radar as rd
+    out = []
+    for c in getattr(sim.tornadoes, "items", []):
+        if not getattr(c, "found", False):
+            continue
+        wind = c.wm if c.wm is not None else c.ve
+        out.append(dict(kind="tvs", storm=None, t=t, x=float(c.x), y=float(c.y), tvs="TVS", rank=0,
+                        tor=int(c.id), vrot_kt=round(float(c.vrot or 0.0) * KT),
+                        wind_mph=round(float(wind) * 2.23694) if wind else None,
+                        confirmed=bool(c.seen >= rd.TORNADO_CONFIRM)))
     return out
 
 
@@ -133,21 +136,21 @@ def placefile(items: list, proj, refresh: int = 15) -> str:
             km = 3.0
             pts = [(lat - km * dlat, lon), (lat + 0.6 * km * dlat, lon - km * dlon), (lat + 0.6 * km * dlat, lon + km * dlon)]
             L.append("Color: 255 0 0")
-            if r["tvs"] == "TVS":
+            if r.get("confirmed", True):
                 L.append("Triangles:")
                 L += [f"{a:.4f},{b:.4f}" for a, b in pts]
                 L.append("End:")
-            L.append(f'Line: 2, 0, "{hover}"' if r["tvs"] == "TVS" else f'Line: 3, 0, "{hover}"')
+            L.append(f'Line: 2, 0, "{hover}"' if r.get("confirmed", True) else f'Line: 3, 0, "{hover}"')
             L += [f"{a:.4f},{b:.4f}" for a, b in pts + pts[:1]]
             L += ["End:", ""]
     return "\n".join(L) + "\n"
 
 
 def hover_text(r: dict) -> str:
-    lines = [f"Storm {r['storm']}"]
-    if r.get("rank", 0):
-        lines.append(f"Mesocyclone, strength rank {r['rank']}{' (meso)' if r['rank'] >= 5 else ''}")
-        lines.append(f"Vrot {r['vrot_kt']} kt; base {r['base_km']} km, top {r['top_km']} km ({r['depth_km']} km deep)")
     if r.get("tvs"):
-        lines.append(f"{r['tvs']}: low-level dV {r['dv_ll']} kt, 2-4 km dV {r['dv_up']} kt")
-    return "\n".join(lines)
+        lines = [f"TVS: tornado T{r.get('tor')}" + ("" if r.get("confirmed") else " (not yet confirmed)")]
+        lines.append(f"Low-level Vrot {r.get('vrot_kt', 0)} kt" +
+                     (f", est. wind {r['wind_mph']} mph" if r.get("wind_mph") else ""))
+        return "\n".join(lines)
+    return "\n".join([f"Mesocyclone (storm {r['storm']}), strength rank {r['rank']}{' (meso)' if r['rank'] >= 5 else ''}",
+                      f"Vrot {r['vrot_kt']} kt; base {r['base_km']} km, top {r['top_km']} km ({r['depth_km']} km deep)"])

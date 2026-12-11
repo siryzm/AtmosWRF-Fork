@@ -275,7 +275,7 @@ class WarningCenter:
             tor = owner.get(tr.id, [])
             try:                                            # MDA / TDA-style rotation icons (rotation.py)
                 from . import rotation
-                rdet = rotation.detect(f, z_h, x, y, vrot, bool(tor), tr.id, t)
+                rdet = rotation.detect(f, z_h, x, y, tr.id, t)
                 if rdet is not None:
                     self.rot[tr.id] = rdet
                 else:
@@ -575,12 +575,16 @@ class WarningCenter:
         """The rotation detections of the storms looked at in the last 2 minutes, one per circulation (split
         storm tracks share one: the strongest within ROT_SEP)."""
         t = self._last if t is None else t
-        recent = sorted((r for r in self.rot.values() if t - r["t"] <= 120.0),
-                        key=lambda r: (-(r["tvs"] == "TVS"), -r["rank"], -r["dv_ll"]))
+        recent = sorted((r for r in self.rot.values() if t - r["t"] <= 120.0), key=lambda r: -r["rank"])
         kept = []
-        for r in recent:
+        for r in recent:                               # mesocyclones: one per circulation
             if all(math.hypot(r["x"] - k["x"], r["y"] - k["y"]) >= ROT_SEP for k in kept):
                 kept.append(r)
+        try:                                           # TVS: the tornado tracker's tornadoes (rotation.tvs_list)
+            from . import rotation
+            kept += rotation.tvs_list(self.sim, t)
+        except Exception:
+            pass
         return kept
 
     def rot_json(self, t: float | None = None) -> list:

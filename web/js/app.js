@@ -1755,7 +1755,7 @@ function drawRot(g, m, list) {
     if (r.tvs) {
       const s = 9;
       g.beginPath(); g.moveTo(x, y + s); g.lineTo(x - s, y - 0.6 * s); g.lineTo(x + s, y - 0.6 * s); g.closePath();
-      if (r.tvs === 'TVS') { g.fillStyle = '#ff0000'; g.fill(); g.lineWidth = 1.5; g.strokeStyle = '#000'; g.stroke(); }
+      if (r.confirmed !== false) { g.fillStyle = '#ff0000'; g.fill(); g.lineWidth = 1.5; g.strokeStyle = '#000'; g.stroke(); }
       else { g.lineWidth = 4; g.strokeStyle = '#000'; g.stroke(); g.lineWidth = 2.5; g.strokeStyle = '#ff0000'; g.stroke(); }
     }
   }
@@ -1911,7 +1911,7 @@ function onHover(x, y) {
   const ro = rotAt(x, y);
   if (ro) {
     if (ro.rank) txt += `\nMesocyclone (storm ${ro.storm}): rank ${ro.rank}${ro.rank >= 5 ? ' meso' : ''}, Vrot ${ro.vrot_kt} kt, base ${ro.base_km} km, top ${ro.top_km} km`;
-    if (ro.tvs) txt += `\n${ro.tvs} (storm ${ro.storm}): low-level ΔV ${ro.dv_ll} kt, 2–4 km ΔV ${ro.dv_up} kt`;
+    if (ro.tvs) txt += `\nTVS: tornado T${ro.tor}${ro.confirmed ? '' : ' (not yet confirmed)'}, low-level Vrot ${ro.vrot_kt} kt${ro.wind_mph ? `, est. wind ${ro.wind_mph} mph` : ''}`;
   }
   const rp = ReportDots.hit(x, y, shownReports());
   if (rp) txt += `\n${rp.event}${rp.magtxt ? ' ' + rp.magtxt : ''} ${ReportDots.when(rp)}, ${rp.city} ${rp.st} (${rp.source.toLowerCase()})\n${rp.remarks}`;
