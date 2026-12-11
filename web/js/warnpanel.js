@@ -5,11 +5,13 @@
 const WarnPanel = (() => {
   const $ = id => document.getElementById(id);
   const COLOR = { SPS: '#ffe4b5', SVR: '#ffff00', SVRC: '#ffff00', SVRD: '#ffff00', TOR: '#ff0000', TORR: '#ff00ff',
-    TORP: '#ff00ff', TORE: '#ff00ff' };
+    TORP: '#ff00ff', TORE: '#ff00ff', FFW: '#c00000', FFWC: '#c00000', FFWE: '#c00000', FLW: '#00ff00',
+    FA: '#00ff7f' };
   const NAME = { SPS: 'Special Weather Statement', SVR: 'Severe Thunderstorm Warning',
     SVRC: 'Severe T-storm Warning (considerable)', SVRD: 'Severe T-storm Warning (destructive)',
     TOR: 'Tornado Warning', TORR: 'Tornado Warning (observed)', TORP: 'Tornado Warning (PDS)',
-    TORE: 'Tornado Emergency' };
+    TORE: 'Tornado Emergency', FFW: 'Flash Flood Warning', FFWC: 'Flash Flood Warning (considerable)',
+    FFWE: 'Flash Flood Emergency', FLW: 'Flood Warning', FA: 'Flood Advisory' };
   let list = [], current = null, timer = null;
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -51,7 +53,7 @@ const WarnPanel = (() => {
     $('wpList').innerHTML = shown.map(w => `<div class="wp-item${w.id === current ? ' sel' : ''}${w.active ? '' : ' old'}" data-id="${w.id}">
         <span class="wp-swatch" style="background:${COLOR[w.code] || '#ccc'}"></span>
         <div><b>${esc(NAME[w.code] || w.code)}</b> <span class="meta">#${w.id}</span><br>
-        <span class="meta">storm ${w.storm} · ${esc(w.hazard)}${w.active ? '' : ' · ended'}</span></div></div>`).join('')
+        <span class="meta">${w.storm != null ? 'storm ' + w.storm : 'flooding'} · ${esc(w.hazard)}${w.active ? '' : ' · ended'}</span></div></div>`).join('')
       || `<div class="hint">${all ? 'No warnings this run yet.' : 'No warnings in effect. Tick "expired too" to see the earlier ones.'}</div>`;
     $('wpList').querySelectorAll('.wp-item').forEach(el => el.onclick = () => show(+el.dataset.id));
   }

@@ -57,7 +57,9 @@ TOR_VROT = 12.0             # m/s of low-level Vrot for a radar-indicated tornad
 TOR_W = 20.0                # m/s: under a mature updraft
 TOR_AGE = 1200.0            # s
 EMERGENCY_TOWN = 2500       # people: a town an EF3+ tornado is heading into
-COLORS = {"SPS": (255, 228, 181), "SVR": (255, 255, 0), "TOR": (255, 0, 0), "TORR": (255, 0, 255)}
+COLORS = {"SPS": (255, 228, 181), "SVR": (255, 255, 0), "TOR": (255, 0, 0), "TORR": (255, 0, 255),
+          # flood products (flood.py), in the NWS's colours
+          "FFW": (139, 0, 0), "FLW": (0, 255, 0), "FA": (0, 255, 127)}
 # ---- local: MESH hail, gust over background, persistence (ARHT_WARN_CLASSIC=1 restores the original rules)
 import os as _os
 CLASSIC = _os.environ.get("ARHT_WARN_CLASSIC", "").strip() not in ("", "0")
@@ -75,9 +77,11 @@ VORTEX_R = 3000.0           # m: winds this close to a tornado or strong near-gr
 VORTEX_VROT = 25.0          # m/s of low-level Vrot: a near-ground vortex (tornado-strength rotation), detected or not
 LAND_MIN = 0.10             # a new polygon needs this share of land (lakes and sea: a marine warning's job, not ours)
 WARN_OVER_WATER = _os.environ.get("ARHT_WARN_WATER", "") == "1"     # 1: warn over water too, as before
+ROT_SEP = 6000.0            # m: rotation detections closer than this are one circulation
 HAIL_SEP = 10000.0          # m: hail icons closer than this are one hail core (the biggest MESH is kept)
 PLACEFILE_TEXT = True       # GR2Analyst: the full WarnGen text as each polygon's hover label (warntext.py)
-TITLES = {"SPS": "SPECIAL WEATHER STATEMENT", "SVR": "SEVERE THUNDERSTORM WARNING", "TOR": "TORNADO WARNING"}
+TITLES = {"SPS": "SPECIAL WEATHER STATEMENT", "SVR": "SEVERE THUNDERSTORM WARNING", "TOR": "TORNADO WARNING",
+          "FFW": "FLASH FLOOD WARNING", "FLW": "FLOOD WARNING", "FA": "FLOOD ADVISORY"}
 
 
 def hail_size(dbz: float) -> float:
@@ -141,6 +145,7 @@ class WarningCenter:
     def __init__(self, sim):
         self.sim = sim
         self.items: list[dict] = []
+        self.floods: list[dict] = []    # flash flood warnings, flood advisories, flood warnings (flood.py)
         self._next = 1
         self._last = -1e9
         self._rng = random.Random(int(sim.settings.get("seed", 1) or 1) * 31 + 7)
@@ -148,6 +153,7 @@ class WarningCenter:
         self._streak: dict = {}     # (storm, kind) -> looks in a row at that product or higher (PERSIST)
         self._text = None           # warntext.WarnText: each product's WarnGen-style text (made on first use)
         self._marine: set = set()   # storms already noted as over water (_issue)
+        self.rot: dict = {}         # storm -> its latest rotation detection (rotation.py: MDA circle, TDA TVS)
         self.hail: dict = {}        # storm -> its latest hail detection (POH, POSH, MESH; hail_json, the hail icons)
         self._announced = CLASSIC    # the run log's one line about the local warning rules (first step)
 
@@ -267,6 +273,15 @@ class WarningCenter:
             nr = max(int(TOR_R / dx), 1)
             vrot = float(vrots[id(f)][max(j - nr, 0):j + nr + 1, max(i - nr, 0):i + nr + 1].max())   # cyclonic only
             tor = owner.get(tr.id, [])
+            try:                                            # MDA / TDA-style rotation icons (rotation.py)
+                from . import rotation
+                rdet = rotation.detect(f, z_h, x, y, vrot, bool(tor), tr.id, t)
+                if rdet is not None:
+                    self.rot[tr.id] = rdet
+                else:
+                    self.rot.pop(tr.id, None)
+            except Exception:
+                pass
             twind = max((c.ve if c.ve is not None else rd.DEBRIS_V0 + c.s * (rd.DEBRIS_V1 - rd.DEBRIS_V0)) for c in tor) if tor else 0.0
             vx, vy = tr.velocity(default=self.rm)
             # the forward flank: the reflectivity-weighted middle of the lowest level's 40+ dBZ echo near it
@@ -498,6 +513,28 @@ class WarningCenter:
             how = f" (extends #{replaces['id']})" if "extended" in tags else f" (replaces #{replaces['id']})"
         self.sim.engine.note("warning", f"{self.code(w)} #{w['id']} for storm {s['storm']}{how} ({w['hazard']})")
 
+    # ------------------------------------------------------------ for flood.py's products
+    def new_id(self) -> int:
+        self._next += 1
+        return self._next - 1
+
+    @staticmethod
+    def now() -> float:
+        return time.time()
+
+    def end(self, w: dict) -> None:
+        self._end(w, time.time())
+
+    def save_text(self, w: dict) -> None:
+        try:
+            d = getattr(self.sim, "run_dir", None)
+            if d is not None and w.get("text"):
+                d = d / "warnings"
+                d.mkdir(parents=True, exist_ok=True)
+                (d / f"{w['id']:04d}_{self.code(w)}.txt").write_text(w["text"], encoding="utf-8")
+        except Exception:
+            pass
+
     def _write_text(self, w: dict, s: dict, how: str) -> None:
         """The product's WarnGen-style text (warntext.py) on the warning, and as a file in the run's warnings/."""
         try:
@@ -534,6 +571,26 @@ class WarningCenter:
         return [dict(storm=h["storm"], x=round(h["x"] / 1000, 2), y=round(h["y"] / 1000, 2), poh=h["poh"],
                      posh=h["posh"], mesh=round(h["mesh"], 2)) for h in kept]
 
+    def _rot_recent(self, t: float | None = None) -> list:
+        """The rotation detections of the storms looked at in the last 2 minutes, one per circulation (split
+        storm tracks share one: the strongest within ROT_SEP)."""
+        t = self._last if t is None else t
+        recent = sorted((r for r in self.rot.values() if t - r["t"] <= 120.0),
+                        key=lambda r: (-(r["tvs"] == "TVS"), -r["rank"], -r["dv_ll"]))
+        kept = []
+        for r in recent:
+            if all(math.hypot(r["x"] - k["x"], r["y"] - k["y"]) >= ROT_SEP for k in kept):
+                kept.append(r)
+        return kept
+
+    def rot_json(self, t: float | None = None) -> list:
+        """The rotation icons (km, like the hail icons): the map's and GR2Analyst's MDA circles and TVS triangles."""
+        return [dict(r, x=round(r["x"] / 1000, 2), y=round(r["y"] / 1000, 2)) for r in self._rot_recent(t)]
+
+    def rot_placefile(self, proj, refresh: int = 15) -> str:
+        from . import rotation
+        return rotation.placefile(self._rot_recent(), proj, refresh)
+
     def hail_placefile(self, proj, refresh: int = 15) -> str:
         """GRLevelX placefile: the HDA's hail icons -- an upright triangle (flat side over the MESH) at each hail cell, outlined below 50 %
         POSH and filled from 50 %, sized by MESH, with POH / POSH / MESH on hover, as GR2Analyst draws its own."""
@@ -566,7 +623,7 @@ class WarningCenter:
         return "\n".join(lines) + "\n"
 
     def text_of(self, wid: int) -> str | None:
-        w = next((w for w in self.items if w["id"] == wid), None)
+        w = next((w for w in self.items + self.floods if w["id"] == wid), None)
         return None if w is None else w.get("text")
 
     def _merged_tags(self, kind: str, old: list, new: list, poly, s: dict) -> list:
@@ -611,6 +668,10 @@ class WarningCenter:
 
     @staticmethod
     def code(w: dict) -> str:
+        if w["kind"] == "FFW":
+            return "FFWE" if "catastrophic" in w["tags"] else "FFWC" if "considerable" in w["tags"] else "FFW"
+        if w["kind"] in ("FLW", "FA"):
+            return w["kind"]
         if w["kind"] == "TOR":
             return "TORE" if "emergency" in w["tags"] else "TORP" if "PDS" in w["tags"] else \
                 "TORR" if "observed" in w["tags"] else "TOR"
@@ -622,8 +683,9 @@ class WarningCenter:
     def to_json(self) -> list:
         return [dict(id=w["id"], code=self.code(w), kind=w["kind"], tags=w["tags"], storm=w["storm"], t0=w["t0"],
                      t1=w["t1"], active=w["active"], hazard=w["hazard"], has_text="text" in w,
+                     headline=w.get("headline", ""),
                      poly=[[round(float(x) / 1000, 2), round(float(y) / 1000, 2)] for x, y in w["poly"]])
-                for w in self.items]
+                for w in self.items + self.floods]
 
     def placefile(self, proj, start_epoch: float, speed: float, refresh: int = 15) -> str:
         """GRLevelX placefile: every warning of the run, each shown only while it was valid."""
@@ -632,25 +694,27 @@ class WarningCenter:
         iso = lambda e: at(e).strftime("%Y-%m-%dT%H:%M:%SZ")
         hhmm = lambda tm: at(start_epoch + tm).strftime("%H%MZ")
         sim_t = float(getattr(self.sim.engine, "t", 0.0)) if self.sim.engine else 0.0
-        lines = ["; Atmos-WRF: automatic warnings (SPS, SVR, TOR, PDS, tornado emergency)",
+        lines = ["; Atmos-WRF: automatic warnings (SPS, SVR, TOR, PDS, tornado emergency; FFW, flood warning, advisory)",
                  "Title: Atmos-WRF warnings", f"RefreshSeconds: {int(refresh)}", "Threshold: 999"]
-        order = {"SPS": 0, "SVR": 1, "TOR": 2}
-        for w in sorted(self.items, key=lambda w: order[w["kind"]]):
+        order = {"FA": -3, "FLW": -2, "FFW": -1, "SPS": 0, "SVR": 1, "TOR": 2}
+        for w in sorted(self.items + self.floods, key=lambda w: order[w["kind"]]):
             code = self.code(w)
             if w["active"]:
                 end = now + max(w["t1"] - sim_t, 0.0) / (speed if speed > 0 else 1.0) + 5.0
             else:
                 end = w["wall1"] or now
-            tier = {"SPS": 0, "SVR": 1, "SVRC": 2, "SVRD": 3, "TOR": 1, "TORR": 2, "TORP": 3, "TORE": 4}[code]
+            tier = {"SPS": 0, "SVR": 1, "SVRC": 2, "SVRD": 3, "TOR": 1, "TORR": 2, "TORP": 3, "TORE": 4,
+                    "FA": 0, "FLW": 1, "FFW": 1, "FFWC": 2, "FFWE": 4}[code]
             color = COLORS["TORR" if code in ("TORR", "TORP", "TORE") else w["kind"]]
             width, casing = (2, 1) if tier == 0 else (3, tier if tier < 4 else 3)
-            if code == "TORE":
+            if code in ("TORE", "FFWE"):
                 width = 4
             label = (f"{TITLES[w['kind']]}" + (" (EXTENDED)" if "extended" in w["tags"] else "")
                      + (" - PARTICULARLY DANGEROUS SITUATION" if code == "TORP" else "")
                      + (" - TORNADO EMERGENCY" if code == "TORE" else "")
                      + (f" ({w['tags'][0].upper()})" if code in ("SVRC", "SVRD") else "")
-                     + f"\\nStorm {w['storm']}, #{w['id']}  {hhmm(w['t0'])} - {hhmm(w['t1'])}\\nHAZARD...{w['hazard']}")
+                     + (f"\\nStorm {w['storm']}" if w["storm"] is not None else "\\nFlooding")
+                     + f", #{w['id']}  {hhmm(w['t0'])} - {hhmm(w['t1'])}\\nHAZARD...{w['hazard']}")
             if PLACEFILE_TEXT and w.get("text"):
                 body = w["text"].split("$$")[0].rstrip().replace('"', "'").replace("\\", "/")
                 label = "\\n".join(ln.rstrip() for ln in body.splitlines())

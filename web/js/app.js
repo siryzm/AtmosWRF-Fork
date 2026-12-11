@@ -810,10 +810,11 @@ function showPollLinks(p) {
   $('placeSurvey').textContent = base + 'survey.txt';
   $('placeHail').textContent = base + 'hail.txt';
   $('placeLsr').textContent = base + 'lsr.txt';
+  $('placeRot').textContent = base + 'meso.txt';
   // every link in one go, for this PC and for each network address, to paste to friends
   $('copyPlacefiles').onclick = async () => {
     const files = [['Lightning', 'lightning.txt'], ['Warnings', 'warnings.txt'], ['METARs', 'metars.txt'],
-      ['UH tracks', 'uhtrack.txt'], ['Wind swaths', 'windtrack.txt'], ['Damage survey', 'survey.txt'], ['Hail', 'hail.txt'], ['Storm reports', 'lsr.txt']];
+      ['UH tracks', 'uhtrack.txt'], ['Wind swaths', 'windtrack.txt'], ['Damage survey', 'survey.txt'], ['Hail', 'hail.txt'], ['Storm reports', 'lsr.txt'], ['Rotation (meso/TVS)', 'meso.txt']];
     const bases = ((p && p.lan) || []).length ? p.lan : [base];
     const text = bases.map(b => [`GR2Analyst polling: ${b}`, ...files.map(([n, f]) => `${n}: ${b}${f}`)].join('\n'))
       .join('\n\n');
@@ -1023,13 +1024,16 @@ async function drawFrame() {
   const i = S.frameIdx < 0 ? S.frames.length - 1 : Math.min(S.frameIdx, S.frames.length - 1);
   const fr = S.frames[i], product = S.product, radar = isRadarProduct(product);
   // the warnings in force at this frame (live: the run's own, as before)
-  if (S.live) { S.frameWarn = null; S.frameHail = null; }
+  if (S.live) { S.frameWarn = null; S.frameHail = null; S.frameRot = null; }
   else {
     getJSON(`/api/frame/warnings?i=${i}`)
       .then(w => { if (!S.live && S.frameIdx === i) { S.frameWarn = w; map.redraw(); } })
       .catch(() => {});
     getJSON(`/api/frame/hail?i=${i}`)
       .then(h => { if (!S.live && S.frameIdx === i) { S.frameHail = h; map.redraw(); } })
+      .catch(() => {});
+    getJSON(`/api/frame/rot?i=${i}`)
+      .then(r => { if (!S.live && S.frameIdx === i) { S.frameRot = r; map.redraw(); } })
       .catch(() => {});
   }
   $('rpTime').textContent = `${new Date(fr.ms).toISOString().slice(11, 19)}Z  (+${fmtDur(fr.t)})  ${i + 1}/${S.frames.length}`;
@@ -1264,6 +1268,9 @@ function drawOverlay(g, m) {
   // the hail detection icons (warnings_auto.hail_json): GR2Analyst-style triangles, filled at 50 %+ POSH
   const hailList = !S.live && S.frameHail ? S.frameHail : run && run.hail;
   if ($('showHail').checked && hailList) drawHail(g, m, hailList);
+  // the rotation icons (rotation.py): MDA mesocyclone circles, TDA TVS triangles, as GR2Analyst draws them
+  const rotList = rotShown();
+  if (rotList.length) drawRot(g, m, rotList);
   // the local storm reports that had come in by then (reports.py; reportpanel.js draws them)
   const reps = shownReports();
   if (reps.length) ReportDots.draw(g, m, reps);
@@ -1682,9 +1689,11 @@ async function onZoneDrawn(x0, y0, x1, y1) {
 }
 
 const WARN_STYLE = { SPS: ['#ffe4b5', 2, 1], SVR: ['#ffff00', 2, 1], SVRC: ['#ffff00', 3, 2], SVRD: ['#ffff00', 3, 3],
-  TOR: ['#ff0000', 2, 1], TORR: ['#ff00ff', 3, 2], TORP: ['#ff00ff', 3, 3], TORE: ['#ff00ff', 4, 3] };
+  TOR: ['#ff0000', 2, 1], TORR: ['#ff00ff', 3, 2], TORP: ['#ff00ff', 3, 3], TORE: ['#ff00ff', 4, 3],
+  // flood products (flood.py), NWS colours: flash flood dark red, flood warning lime, advisory spring green
+  FFW: ['#c00000', 2, 1], FFWC: ['#c00000', 3, 2], FFWE: ['#c00000', 4, 3], FLW: ['#00ff00', 2, 1], FA: ['#00ff7f', 2, 1] };
 function drawWarnings(g, m, list) {
-  const order = { SPS: 0, SVR: 1, TOR: 2 };
+  const order = { FA: -3, FLW: -2, FFW: -1, SPS: 0, SVR: 1, TOR: 2 };      // floods underneath
   for (const w of list.filter(w => w.active).sort((a, b) => order[a.kind] - order[b.kind])) {
     const [col, wd, cs] = WARN_STYLE[w.code] || WARN_STYLE.SVR;
     const pts = w.poly.map(([x, y]) => m.toScreen(x, y));
@@ -1726,6 +1735,35 @@ function shownReports() {
   if (S.live || !S.frames.length) return S.run.reports;
   const fr = S.frames[S.frameIdx < 0 ? S.frames.length - 1 : Math.min(S.frameIdx, S.frames.length - 1)];
   return S.run.reports.filter(r => r.t_arr <= fr.t);
+}
+// rotation icons (warnings_auto.rot_json / rotation.py): yellow MDA circles (bigger with strength rank, thick from
+// rank 5), red TDA triangles (TVS filled, elevated ETVS outlined)
+function rotShown() {
+  if (!$('showRot') || !$('showRot').checked) return [];
+  return (!S.live && S.frameRot ? S.frameRot : S.run && S.run.rot) || [];
+}
+function drawRot(g, m, list) {
+  g.save();
+  for (const r of list) {
+    const [x, y] = m.toScreen(r.x, r.y);
+    if (r.rank >= 3) {
+      const rad = 8 + 0.9 * Math.min(r.rank, 20);
+      g.beginPath(); g.arc(x, y, rad, 0, 7);
+      g.lineWidth = r.rank >= 5 ? 5 : 3; g.strokeStyle = '#000'; g.stroke();
+      g.lineWidth = r.rank >= 5 ? 3 : 1.5; g.strokeStyle = '#ffff00'; g.stroke();
+    }
+    if (r.tvs) {
+      const s = 9;
+      g.beginPath(); g.moveTo(x, y + s); g.lineTo(x - s, y - 0.6 * s); g.lineTo(x + s, y - 0.6 * s); g.closePath();
+      if (r.tvs === 'TVS') { g.fillStyle = '#ff0000'; g.fill(); g.lineWidth = 1.5; g.strokeStyle = '#000'; g.stroke(); }
+      else { g.lineWidth = 4; g.strokeStyle = '#000'; g.stroke(); g.lineWidth = 2.5; g.strokeStyle = '#ff0000'; g.stroke(); }
+    }
+  }
+  g.restore();
+}
+function rotAt(x, y) {
+  const [sx, sy] = map.toScreen(x, y);
+  return rotShown().find(r => { const [cx, cy] = map.toScreen(r.x, r.y); return Math.hypot(sx - cx, sy - cy) < 10 + 0.9 * Math.min(r.rank || 0, 20); });
 }
 function hailAt(x, y) {
   if (!$('showHail').checked) return null;
@@ -1870,6 +1908,11 @@ function onHover(x, y) {
   if (v) txt += `\n${v}`;
   const h = hailAt(x, y);
   if (h) txt += `\nHail, storm ${h.storm}: POH ${h.poh}%  POSH ${h.posh}%  MESH ${h.mesh.toFixed(2)} in`;
+  const ro = rotAt(x, y);
+  if (ro) {
+    if (ro.rank) txt += `\nMesocyclone (storm ${ro.storm}): rank ${ro.rank}${ro.rank >= 5 ? ' meso' : ''}, Vrot ${ro.vrot_kt} kt, base ${ro.base_km} km, top ${ro.top_km} km`;
+    if (ro.tvs) txt += `\n${ro.tvs} (storm ${ro.storm}): low-level ΔV ${ro.dv_ll} kt, 2–4 km ΔV ${ro.dv_up} kt`;
+  }
   const rp = ReportDots.hit(x, y, shownReports());
   if (rp) txt += `\n${rp.event}${rp.magtxt ? ' ' + rp.magtxt : ''} ${ReportDots.when(rp)}, ${rp.city} ${rp.st} (${rp.source.toLowerCase()})\n${rp.remarks}`;
   $('readout').textContent = txt;
@@ -2297,6 +2340,7 @@ function bindUI() {
   $('showWarnings').onchange = () => map.redraw();
   $('showHail').onchange = () => map.redraw();
   $('showReports').onchange = () => map.redraw();
+  $('showRot').onchange = () => map.redraw();
   $('showStarts').onchange = () => map.redraw();
   // a TDWR's velocities come folded (its Nyquist is ~20 m/s): dealiasing off by default for one
   // the world radars into GR2Analyst's own site list (gr2sites.py): one Windows permission prompt

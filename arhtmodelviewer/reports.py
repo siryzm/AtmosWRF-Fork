@@ -43,9 +43,11 @@ EVENT_MAX = 1200.0           # s: a longer event at one town is reported in part
 HAIL_MIN = 0.60              # in of MESH at the ground for a hail event (reported sizes from 0.50)
 WIND_MIN = 52.0              # mph near the ground for a wind event (damage reports from 50 mph estimated)
 WIND_ADD = 11.0              # m/s the storm adds over the patch's quiet-air wind (outflow, not the gradient)
-VORTEX_R = 3000.0            # m around tornadoes: their own damage is a tornado report
+VORTEX_R = 5000.0            # m around tornadoes and tornado-strength rotation: the vortex and its inflow are the
+                             # tornado's (rear-flank downdraft damage beyond this is still a wind report)
+VORTEX_VROT = 25.0           # m/s of low-level Vrot: a near-ground vortex, confirmed as a tornado or not (as the SVRs)
 RURAL_HAIL, RURAL_WIND = 1.0, 58.0      # in, mph: what a spotter in the country stops to report
-RURAL_RATE = 0.0015          # rural reports per km2 of such hazard per minute
+RURAL_RATE = 0.002           # rural reports per km2 of such hazard per minute
 FF_1H, FF_1H_CITY, FF_3H = 2.0, 1.5, 3.0     # in: flash flooding at a town
 QUIET_PNS = 3600.0           # s without a new report: the event is over, the PNS goes out
 MEASURED_KT = 50.0           # kt: a METAR gust this strong is an LSR
@@ -74,6 +76,109 @@ HAIL_SIZES = (0.50, 0.75, 0.88, 1.00, 1.25, 1.50, 1.75, 2.00, 2.50, 2.75, 3.00, 
 HAIL_WORDS = {0.50: "HALF INCH", 0.75: "PENNY", 0.88: "NICKEL", 1.00: "QUARTER", 1.25: "HALF DOLLAR",
               1.50: "PING PONG BALL", 1.75: "GOLF BALL", 2.00: "HEN EGG", 2.50: "TENNIS BALL", 2.75: "BASEBALL",
               3.00: "TEACUP", 4.00: "SOFTBALL", 4.25: "SOFTBALL", 4.50: "GRAPEFRUIT"}
+# ---------------------------------------------------------------- the reports' wording (more variety)
+DIR8 = ["NORTH", "NORTHEAST", "EAST", "SOUTHEAST", "SOUTH", "SOUTHWEST", "WEST", "NORTHWEST"]
+
+WIND = {   # tier (estimated mph) -> main lines, details; {in} = " IN TOWN" or "", {d} a diameter, {n} a count
+    1: (["LARGE TREE LIMBS DOWN{in}.", "SEVERAL {d} INCH DIAMETER TREE LIMBS DOWN{in}.",
+         "TREE LIMBS DOWN ACROSS THE ROAD.", "LARGE LIMBS DOWN ON A HOUSE.", "SMALL TREES AND LARGE LIMBS DOWN{in}.",
+         "A FEW TREES DOWN{in}.", "POWER LINE DOWN{in}."],
+        ["SOME SHINGLES BLOWN OFF.", "TRASH CANS AND OUTDOOR FURNITURE TOSSED.", "A FENCE BLOWN DOWN.",
+         "SCATTERED POWER OUTAGES.", "A SIGN BLOWN OVER.", "DEBRIS ON THE ROADWAY."]),
+    2: (["SEVERAL TREES AND POWER LINES DOWN{in}.", "TREES DOWN{in}. ONE ON A HOUSE.",
+         "A {d} INCH DIAMETER TREE UPROOTED.", "NUMEROUS LARGE LIMBS AND A FEW TREES DOWN{in}.",
+         "POWER POLES LEANING AND LINES DOWN{in}.", "TREE DOWN ON A VEHICLE.",
+         "SHINGLES AND SIDING TORN OFF SEVERAL HOMES{in}."],
+        ["A CARPORT DESTROYED.", "PART OF A BARN ROOF REMOVED.", "A TRAMPOLINE THROWN INTO A NEIGHBORS YARD.",
+         "POWER OUTAGES ACROSS TOWN.", "SEVERAL ROADS BLOCKED BY TREES.", "A STORAGE SHED DESTROYED.",
+         "BUSINESS SIGN DAMAGED.", "WINDOWS BLOWN OUT OF A BUSINESS."]),
+    3: (["NUMEROUS TREES AND POWER LINES DOWN{in}.", "LARGE TREES UPROOTED{in}. SEVERAL ON HOMES.",
+         "WIDESPREAD TREE DAMAGE{in}. MANY ROADS BLOCKED.", "SEVERAL POWER POLES SNAPPED{in}.",
+         "ROOF DAMAGE TO SEVERAL HOMES AND BUSINESSES{in}.", "SEMI TRUCK BLOWN OVER ON THE HIGHWAY.",
+         "MOBILE HOME ROLLED ONTO ITS SIDE."],
+        ["A BARN DESTROYED.", "METAL ROOFING WRAPPED AROUND POWER LINES.", "GARAGE DOOR BLOWN IN.",
+         "A CHURCH STEEPLE DAMAGED.", "TRAFFIC SIGNALS DOWN.", "MUCH OF TOWN WITHOUT POWER.",
+         "A GAS STATION CANOPY COLLAPSED.", "OUTBUILDINGS DESTROYED."]),
+    4: (["WIDESPREAD WIND DAMAGE{in}. NUMEROUS TREES SNAPPED.", "LARGE TREES SNAPPED AND UPROOTED THROUGHOUT TOWN.",
+         "ROOFS PEELED OFF SEVERAL HOMES{in}.", "NUMEROUS POWER POLES SNAPPED{in}.",
+         "METAL BUILDING DESTROYED. DEBRIS SCATTERED ACROSS FIELDS.", "SEVERAL MOBILE HOMES OVERTURNED{in}."],
+        ["A SEMI TRUCK OVERTURNED.", "TRAIN CARS BLOWN OVER ON THE TRACKS.", "A SCHOOL GYMNASIUM ROOF DAMAGED.",
+         "EXTENSIVE POWER OUTAGES.", "WALLS OF A WAREHOUSE COLLAPSED.", "HUNDREDS OF TREES DOWN."]),
+    5: (["EXTENSIVE STRAIGHT LINE WIND DAMAGE{in}.", "WIDESPREAD DESTRUCTION OF TREES AND POWER LINES{in}.",
+         "MANY HOMES WITH MAJOR ROOF DAMAGE{in}. LARGE TREES SNAPPED.",
+         "STRAIGHT LINE WIND DAMAGE ACROSS A WIDE SWATH{in}."],
+        ["HIGH TENSION POWER TOWERS DOWN.", "MOST OF THE TREES IN TOWN DAMAGED.", "SEVERAL BUSINESSES DESTROYED.",
+         "EMERGENCY CREWS STILL CLEARING ROADS.", "DAMAGE PATH SEVERAL MILES WIDE."]),
+}
+WIND_RURAL = ["AN IRRIGATION PIVOT OVERTURNED.", "HAY BALES ROLLED ACROSS A FIELD.", "A GRAIN BIN BLOWN OFF ITS PAD.",
+              "BARN DOORS BLOWN IN.", "FENCE LINES DOWN AND CATTLE LOOSE.", "POWER POLES DOWN ALONG A COUNTY ROAD."]
+WIND_PLAINS = ["DUST REDUCED VISIBILITY TO NEAR ZERO.", "BLOWING DUST AND DIRT."]
+WIND_PLAINS_RURAL = ["A CENTER PIVOT IRRIGATION SYSTEM FLIPPED.", "A GRAIN BIN CRUSHED.", "A WINDMILL BENT OVER."]
+TOWNISH = ("TOWN", "BUSINESS", "SCHOOL", "TRAFFIC", "GAS STATION", "NEIGHBOR", "WAREHOUSE", "MAIN STREET")
+WIND_SOUTHEAST = ["SEVERAL PINE TREES SNAPPED.", "A CHICKEN HOUSE DAMAGED.", "TREES DOWN ON SEVERAL VEHICLES.",
+                  "LARGE OAK TREE UPROOTED."]
+
+TOR_SEEN = {  # first sightings: weak / middling / strong, night, any
+    "weak": ["BRIEF TORNADO TOUCHDOWN IN AN OPEN FIELD.", "ROPE TORNADO OBSERVED.",
+             "FUNNEL BRIEFLY TOUCHED DOWN. DIRT AND DEBRIS KICKED UP.", "SMALL TORNADO OBSERVED UNDER THE WALL CLOUD.",
+             "BRIEF SPIN UP UNDER THE LEADING EDGE OF THE STORM.", "TORNADO ON THE GROUND. DUST WHIRL BENEATH A FUNNEL."],
+    "mid": ["CONE TORNADO ON THE GROUND.", "TORNADO ON THE GROUND WITH DEBRIS IN THE AIR.", "TORNADO CROSSING A ROAD.",
+            "STOVEPIPE TORNADO OBSERVED.", "TORNADO MOVING ACROSS OPEN COUNTRY. NO DAMAGE KNOWN YET.",
+            "TORNADO ON THE GROUND. TREES BEING SNAPPED.", "ELEPHANT TRUNK TORNADO ON THE GROUND."],
+    "strong": ["LARGE WEDGE TORNADO ON THE GROUND.", "LARGE AND DESTRUCTIVE TORNADO ON THE GROUND.",
+               "MULTIPLE VORTEX TORNADO ON THE GROUND.", "LARGE TORNADO WITH LOFTED DEBRIS. POWER FLASHES REPORTED.",
+               "VIOLENT TORNADO ON THE GROUND. LARGE DEBRIS CLOUD.", "HALF MILE WIDE TORNADO ON THE GROUND."],
+    "night": ["TORNADO CONFIRMED BY POWER FLASHES.", "TORNADO VISIBLE IN LIGHTNING.",
+              "DEBRIS SEEN IN LIGHTNING. TORNADO ON THE GROUND.", "TORNADO ON THE GROUND. SEEN BY STREET LIGHTS AND LIGHTNING."],
+    "wrapped": ["RAIN WRAPPED TORNADO. DIFFICULT TO SEE.", "TORNADO PARTIALLY HIDDEN IN RAIN.",
+                "TORNADO EMBEDDED IN HEAVY RAIN. DEBRIS IN THE AIR."],
+}
+TOR_TOWN = {   # damage in a town by EF: details
+    0: ["SHINGLES OFF ROOFS AND TREES DOWN", "TREE LIMBS DOWN AND MINOR ROOF DAMAGE", "A CARPORT DESTROYED AND FENCES DOWN",
+        "TRAMPOLINES AND OUTDOOR FURNITURE TOSSED", "GUTTERS AND SIDING TORN OFF HOMES"],
+    1: ["ROOF DAMAGE TO SEVERAL HOMES", "A MOBILE HOME ROLLED OVER", "SEVERAL TREES SNAPPED AND UPROOTED",
+        "GARAGE DOORS BLOWN IN", "BUSINESS SIGNS DESTROYED", "POWER POLES SNAPPED", "A METAL SHED DESTROYED"],
+    2: ["ROOFS REMOVED FROM SEVERAL HOMES", "MOBILE HOMES DESTROYED", "LARGE TREES SNAPPED", "A CHURCH HEAVILY DAMAGED",
+        "METAL BUILDINGS DESTROYED", "VEHICLES MOVED AND FLIPPED", "EXTERIOR WALLS DAMAGED ON SOME HOMES"],
+    3: ["SEVERAL HOMES DESTROYED", "EXTERIOR WALLS COLLAPSED ON WELL BUILT HOMES", "TREES DEBARKED",
+        "VEHICLES TOSSED", "A SCHOOL HEAVILY DAMAGED", "BUSINESSES ALONG MAIN STREET DESTROYED"],
+    4: ["MULTIPLE HOMES LEVELED", "A NEIGHBORHOOD DEVASTATED", "VEHICLES THROWN HUNDREDS OF YARDS",
+        "ONLY INTERIOR WALLS LEFT STANDING ON SOME HOMES", "TREES COMPLETELY DEBARKED"],
+    5: ["WELL BUILT HOMES SWEPT FROM THEIR FOUNDATIONS", "ENTIRE NEIGHBORHOODS LEVELED",
+        "CONCRETE BLOCK BUILDINGS LEVELED", "A NEIGHBORHOOD DEVASTATED"],
+}
+TOR_RURAL = {
+    0: ["TREES SNAPPED ALONG A NARROW PATH", "A FEW TREES AND A FENCE DOWN", "OUTBUILDING DAMAGED",
+        "CROPS FLATTENED IN A NARROW PATH"],
+    1: ["A BARN DESTROYED AT A FARMSTEAD", "POWER POLES SNAPPED ALONG A COUNTY ROAD", "A MOBILE HOME ROLLED",
+        "TREES SNAPPED IN A SHELTERBELT", "A MACHINE SHED DESTROYED"],
+    2: ["OUTBUILDINGS DESTROYED AND A HOME UNROOFED", "HIGH TENSION POWER LINES DOWN", "A HOME LOST ITS ROOF",
+        "LARGE TREES SNAPPED AND A BARN SWEPT AWAY", "A CHICKEN HOUSE DESTROYED"],
+    3: ["A HOME DESTROYED. TREES DEBARKED", "A FARMSTEAD DESTROYED", "A CHURCH DESTROYED IN THE COUNTRY",
+        "TRANSMISSION TOWERS DOWN"],
+    4: ["A HOME SWEPT AWAY", "HOMES SWEPT AWAY BY A VIOLENT TORNADO", "GROUND SCOURING AND DEBARKED TREES"],
+}
+TOR_TAIL = ["EMERGENCY CREWS RESPONDING.", "ROADS BLOCKED BY DEBRIS.", "GAS LEAKS REPORTED.", "POWER OUT ACROSS THE AREA.",
+            "SEARCH AND RESCUE UNDER WAY."]
+
+HAIL_LEAD = ["{w} SIZE HAIL.", "HAIL UP TO {w} SIZE.", "{w} SIZED HAIL REPORTED.", "{s} INCH HAIL.",
+             "{w} SIZE HAIL FELL FOR SEVERAL MINUTES.", "HAIL TO {w} SIZE{in}.", "PEA TO {w} SIZE HAIL."]
+HAIL_MEAS = ["MEASURED {s} INCH HAIL.", "LARGEST STONE MEASURED {s} INCHES.", "MEASURED {s} INCH HAILSTONE.",
+             "HAIL MEASURED AT {s} INCHES WITH A RULER."]
+HAIL_SMALL = ["HAIL LASTED {n} MINUTES.", "GROUND COVERED WITH HAIL.", "MOSTLY SMALLER HAIL MIXED IN.",
+              "WIND DRIVEN HAIL.", "HAIL STRIPPED LEAVES FROM TREES.", "HAIL ACCUMULATING ON ROADS.",
+              "HAIL WITH HEAVY RAIN.", "HAIL BOUNCING OFF THE STREETS."]
+HAIL_BIG = ["WINDSHIELDS BROKEN.", "DENTS IN VEHICLES AND DAMAGED SIDING.", "WINDOWS BROKEN ON THE WEST SIDE OF HOMES.",
+            "SKYLIGHTS BROKEN.", "ROOF DAMAGE REPORTED.", "HOLES IN VINYL SIDING.", "HAIL DAMAGE TO CARS IN A DEALERSHIP LOT."]
+HAIL_RURAL = ["CROP DAMAGE REPORTED.", "HAIL SHREDDED A CORN FIELD.", "HAIL DRIFTS ALONG A COUNTY ROAD."]
+TAIL = {
+    "PUBLIC": ["RELAYED BY SOCIAL MEDIA.", "PHOTO VIA SOCIAL MEDIA.", "TIME ESTIMATED FROM RADAR.", "DELAYED REPORT."],
+    "AMATEUR RADIO": ["REPORT RELAYED BY AMATEUR RADIO NET.", "VIA SKYWARN NET."],
+    "LAW ENFORCEMENT": ["TIME ESTIMATED FROM RADAR.", "VIA 911 DISPATCH.", "REPORTED BY COUNTY SHERIFF."],
+    "EMERGENCY MNGR": ["TIME ESTIMATED FROM RADAR.", "COUNTY ROAD CREWS CLEARING DEBRIS.", "DAMAGE ASSESSMENT ONGOING."],
+    "TRAINED SPOTTER": ["SPOTTER ESTIMATE.", ""],
+}
+
 ICON = {"TOR": 1, "HAIL": 2, "HAILSIG": 3, "WDMG": 4, "WGST": 5, "WSIG": 6, "FFLD": 7, "HRAIN": 8}
 
 
@@ -142,8 +247,9 @@ class StormReports:
                 "x": np.array([c["x"] for c in cs], float), "y": np.array([c["y"] for c in cs], float),
                 "pop": pop, "name": [c["name"] for c in cs], "state": [c["state"] for c in cs],
                 # the area a town's people see (m) and how likely they are to report what hits it
-                "r": 1500.0 + 1200.0 * np.log10(np.maximum(pop, 100.0) / 100.0),
-                "p": np.clip(0.10 + 0.20 * np.log10(np.maximum(pop, 10.0) / 10.0), 0.12, 0.95),
+                "r": 1500.0 + 1350.0 * np.log10(np.maximum(pop, 100.0) / 100.0),
+                "p": np.clip(0.12 + 0.21 * np.log10(np.maximum(pop, 10.0) / 10.0)
+                             + np.where(pop >= 10000.0, 0.08, 0.0), 0.15, 0.97),
             }
         return self._wt
 
@@ -189,8 +295,30 @@ class StormReports:
         lo, hi = DELAY.get(source, (5, 30))
         return 60.0 * (lo + (hi - lo) * self._rng.random() ** 1.6)
 
+    def _water(self, x: float, y: float) -> bool:
+        """Open water or a lake at a point (the land cover's water and lakes, the hurricane run's sea)."""
+        env = self.sim.env
+        try:
+            lc = getattr(env, "landcover", None)
+            if lc is not None:
+                lat, lon = self.sim.proj.inv(np.array([x]), np.array([y]))
+                if int(np.asarray(lc.category(lat, lon)).ravel()[0]) in (17, 21):
+                    return True
+            ocean = getattr(env, "ocean", None)
+            if ocean is not None and bool(np.asarray(ocean.water(np.array([x]), np.array([y]))).ravel()[0]):
+                return True
+        except Exception:
+            pass
+        return False
+
     def _make(self, code: str, t_ev: float, t_arr: float, x: float, y: float, mag: float, magtxt: str,
-              source: str, remarks: str, **extra) -> dict:
+              source: str, remarks: str, home=None, **extra) -> dict | None:
+        """A report, unless it would be on water: people report from land (a town's report goes to the town then);
+        the stations' measured gusts are where the stations are."""
+        if code not in ("WGST", "NWGST") and self._water(x, y):
+            if home is None or self._water(*home):
+                return None
+            x, y = home
         wt = self._geo()
         lat, lon = (float(v) for v in self.sim.proj.inv(x, y))
         c = wt._county_of(x, y) if wt._counties else None
@@ -293,10 +421,8 @@ class StormReports:
             hail_h, wind_h = cp.asnumpy(hail).astype(np.float32), cp.asnumpy(wind).astype(np.float32)
             xs = f.x0 + (np.arange(f.nx) + 0.5) * f.dx
             ys = f.y0 + (np.arange(f.ny) + 0.5) * f.dx
-            if tors:                                   # the tornadoes' own winds are tornado reports
-                for c in tors:
-                    near = ((xs[None, :] - c.x) ** 2 + (ys[:, None] - c.y) ** 2) <= VORTEX_R ** 2
-                    wind_h[near] = 0.0
+            if (wind_h >= WIND_MIN).any():             # the tornadoes' own winds and inflow are tornado reports
+                self._clear_vortices(wind_h, f, xs, ys, z_h, tors)
             for kind, grid, thr in (("hail", hail_h, HAIL_MIN), ("wind", wind_h, WIND_MIN)):
                 jj, ii = np.nonzero(grid >= thr)
                 if not len(jj):
@@ -336,6 +462,25 @@ class StormReports:
                 if v > e["peak"]:
                     e.update(peak=v, t=t, x=x, y=y)
 
+    def _clear_vortices(self, wind_h: np.ndarray, f, xs: np.ndarray, ys: np.ndarray, z_h, tors) -> None:
+        """Zero the winds within VORTEX_R of every tornado the tracker has found and of tornado-strength
+        low-level rotation (VORTEX_VROT, confirmed or not), as the SVR warnings leave them out."""
+        near = np.zeros(wind_h.shape, bool)
+        for c in tors:
+            near |= ((xs[None, :] - c.x) ** 2 + (ys[:, None] - c.y) ** 2) <= VORTEX_R ** 2
+        try:
+            import cupy as cp
+            from . import radar as rd
+            vr = rd.lowlevel_vrot(f.uc, f.vc, z_h, f.dx, getattr(f, "cyc", 1.0))
+            jj, ii = (np.asarray(cp.asnumpy(a)) for a in cp.nonzero(vr >= VORTEX_VROT))
+            if len(jj):
+                step = max(len(jj) // 150, 1)              # a vortex is a few cells: a sample of them is enough
+                for j, i in zip(jj[::step], ii[::step]):
+                    near |= ((xs[None, :] - xs[i]) ** 2 + (ys[:, None] - ys[j]) ** 2) <= VORTEX_R ** 2
+        except Exception:
+            pass
+        wind_h[near] = 0.0
+
     def _close_events(self, t: float, all_: bool) -> None:
         T = self._towns
         for key in list(self._events):
@@ -345,7 +490,7 @@ class StormReports:
             del self._events[key]
             k, kind = key
             pop = float(T["pop"][k])
-            tries = 1 + (pop >= 50000) + (pop >= 250000)
+            tries = 1 + (pop >= 20000) + (pop >= 100000) + (pop >= 400000)     # cities: several reporters
             p = float(T["p"][k]) * self._night(e["t"], e["x"], e["y"])
             for n in range(tries):
                 if self._rng.random() >= p:
@@ -355,57 +500,96 @@ class StormReports:
                     x, y = e["x"] + rr * math.sin(a), e["y"] + rr * math.cos(a)
                 else:
                     x, y = e["x"], e["y"]
+                home = (float(T["x"][k]), float(T["y"][k]))
                 if kind == "hail":
-                    self._hail_report(e["peak"], x, y, e["t"], e["last"], town=T["name"][k])
+                    self._hail_report(e["peak"], x, y, e["t"], e["last"], town=T["name"][k], home=home)
                 else:
-                    self._wind_report(e["peak"], x, y, e["t"], e["last"], town=T["name"][k])
+                    self._wind_report(e["peak"], x, y, e["t"], e["last"], town=T["name"][k], home=home)
 
     # ------------------------------------------------------------ hail and wind
-    def _hail_report(self, mesh: float, x: float, y: float, t_ev: float, t_end: float, town: str | None = None):
+    # ------------------------------------------------------------ wording helpers
+    def _region(self, x: float, y: float) -> str:
+        lat, lon = (float(v) for v in self.sim.proj.inv(x, y))
+        if -104.0 <= lon <= -95.0 and 30.0 <= lat <= 46.0:
+            return "plains"
+        if -95.0 < lon < -76.0 and lat < 36.5:
+            return "southeast"
+        return ""
+
+    def _side(self, x: float, y: float, home) -> str:
+        """Which side of a town (x, y) is on: NORTH ... NORTHWEST, or CENTRAL near its middle."""
+        if home is None:
+            return ""
+        dx, dy = x - home[0], y - home[1]
+        if math.hypot(dx, dy) < 800.0:
+            return "CENTRAL"
+        lon = float(self.sim.proj.inv(home[0], home[1])[1])
+        ang = (math.degrees(math.atan2(dx, dy)) + float(self.sim.proj.north_angle(lon)) + 360.0) % 360.0
+        return DIR8[int((ang + 22.5) // 45) % 8]
+
+    def _tail(self, source: str, p: float = 0.45, hail: bool = False) -> str:
+        opts = [s for s in TAIL.get(source, []) if s and not (hail and ("DEBRIS" in s or "DAMAGE" in s))]
+        return self._rng.choice(opts) if opts and self._rng.random() < p else ""
+
+    @staticmethod
+    def _join(parts) -> str:
+        return " ".join(s for s in parts if s)
+
+    # ------------------------------------------------------------ hail and wind
+    def _hail_report(self, mesh: float, x: float, y: float, t_ev: float, t_end: float, town: str | None = None,
+                     home=None):
         source = self._source("HAIL")
         size = mesh * min(max(self._rng.triangular(0.55, 1.05, 0.82), 0.5), 1.05)
         size = max((s for s in HAIL_SIZES if size + 1e-6 >= s), default=0.0)
         if size < 0.5:
             return
         measured = source == "TRAINED SPOTTER" and self._rng.random() < 0.5
-        words = HAIL_WORDS[size]
-        rem = [f"{words} SIZE HAIL." if size >= 0.75 else "HALF INCH HAIL."]
-        if measured:
-            rem = [f"MEASURED {size:.2f} INCH HAIL."]
-        if size >= 1.75 and self._rng.random() < 0.4:
-            rem.append(self._rng.choice(["WINDSHIELDS BROKEN.", "DAMAGE TO VEHICLES AND SIDING.",
-                                         "ROOF AND WINDOW DAMAGE."]))
-        elif self._rng.random() < 0.3:
-            rem.append(self._rng.choice([f"HAIL LASTED {self._rng.randint(2, 10)} MINUTES.", "GROUND COVERED.",
-                                         "MOSTLY SMALLER HAIL MIXED IN."]))
-        if source == "PUBLIC" and self._rng.random() < 0.5:
-            rem.append(self._rng.choice(["RELAYED BY SOCIAL MEDIA.", "PHOTO VIA SOCIAL MEDIA.",
-                                         "TIME ESTIMATED FROM RADAR."]))
+        word = "MARBLE" if size < 0.75 else HAIL_WORDS[size]
+        kw = dict(w=word, s=f"{size:.2f}", n=self._rng.randint(2, 15), **{"in": f" IN {town.upper()}" if town else ""})
+        rem = [self._rng.choice(HAIL_MEAS if measured else HAIL_LEAD).format(**kw)]
+        if size >= 1.75 and self._rng.random() < 0.55:
+            rem.append(self._rng.choice(HAIL_BIG))
+        elif self._rng.random() < 0.4:
+            rem.append(self._rng.choice(HAIL_SMALL).format(**kw))
+        if town is None and self._rng.random() < 0.3:
+            rem.append(self._rng.choice(HAIL_RURAL))
+        if not measured:
+            rem.append(self._tail(source, 0.4, hail=True))
         self._make("HAIL", t_ev, t_end + self._delay(source), x, y, size, f"{'M' if measured else 'E'}{size:.2f} INCH",
-                   source, " ".join(rem))
+                   source, self._join(rem), home=home)
 
-    def _wind_report(self, mph: float, x: float, y: float, t_ev: float, t_end: float, town: str | None = None):
+    def _wind_report(self, mph: float, x: float, y: float, t_ev: float, t_end: float, town: str | None = None,
+                     home=None):
         source = self._source("WDMG")
         est = int(round(mph * self._rng.uniform(0.85, 1.08) / 5.0) * 5)
         if est < 50:
             return
-        where = f" IN {town.upper()}" if town else ""
-        if est < 60:
-            rem = self._rng.choice([f"LARGE TREE LIMBS DOWN{where}.", f"SEVERAL TREE LIMBS DOWN{where}.",
-                                    "LARGE LIMBS DOWN ON A ROAD."])
-        elif est < 70:
-            rem = self._rng.choice([f"SEVERAL TREES AND POWER LINES DOWN{where}.", "TREES DOWN. ONE ON A HOUSE.",
-                                    "POWER LINES DOWN AND SHINGLES BLOWN OFF ROOFS."])
-        elif est < 80:
-            rem = self._rng.choice([f"NUMEROUS TREES AND POWER LINES DOWN{where}.",
-                                    "TREES UPROOTED. ROOF DAMAGE TO A BARN.", "SEMI TRUCK BLOWN OVER. TREES DOWN."])
-        else:
-            rem = self._rng.choice([f"WIDESPREAD WIND DAMAGE{where}. NUMEROUS TREES SNAPPED.",
-                                    "OUTBUILDINGS DESTROYED AND ROOFS PEELED OFF HOMES.",
-                                    "LARGE TREES SNAPPED. POWER POLES DOWN. METAL BUILDING DESTROYED."])
-        if source in ("EMERGENCY MNGR", "LAW ENFORCEMENT", "PUBLIC") and self._rng.random() < 0.45:
-            rem += " TIME ESTIMATED FROM RADAR."
-        self._make("WDMG", t_ev, t_end + self._delay(source), x, y, est, f"E{est} MPH", source, rem)
+        tier = 1 if est < 60 else 2 if est < 70 else 3 if est < 80 else 4 if est < 95 else 5
+        leads, details = WIND[tier]
+        if town is None:                                   # out in the country: no "in town", no businesses
+            leads = [s for s in leads if not any(w in s for w in TOWNISH)] or leads
+            details = [s for s in details if not any(w in s for w in TOWNISH)] or details
+        kw = {"in": f" IN {town.upper()}" if town else "",
+              "d": self._rng.choice({1: (4, 6, 8), 2: (8, 10, 12, 14), 3: (12, 18, 24), 4: (18, 24, 30),
+                                     5: (24, 30, 36)}[tier]), "n": self._rng.randint(3, 12)}
+        rem = [self._rng.choice(leads).format(**kw)]
+        pool = details + ([s for s in WIND[tier - 1][1] if town or not any(w in s for w in TOWNISH)]
+                          if tier > 1 else [])
+        for d in self._rng.sample(pool, min(len(pool), 1 + (tier >= 3 and self._rng.random() < 0.4))):
+            if self._rng.random() < 0.65:
+                rem.append(d)
+        region = self._region(x, y)
+        if self._rng.random() < 0.3:
+            extra = (WIND_PLAINS if region == "plains" else WIND_SOUTHEAST if region == "southeast" else []) + \
+                ((WIND_RURAL + (WIND_PLAINS_RURAL if region == "plains" else [])) if town is None else [])
+            if extra:
+                rem.append(self._rng.choice(extra))
+        side = self._side(x, y, home)
+        if town and side and side != "CENTRAL" and self._rng.random() < 0.3:
+            rem.append(f"DAMAGE MAINLY ON THE {side} SIDE OF TOWN.")
+        rem.append(self._tail(source))
+        self._make("WDMG", t_ev, t_end + self._delay(source), x, y, est, f"E{est} MPH", source, self._join(rem),
+                   home=home)
 
     def _rural(self, kind: str, v: float, x: float, y: float, t: float) -> None:
         # a spotter in the country: right as it happens, a few minutes on the radio
@@ -426,6 +610,12 @@ class StormReports:
                 ef = p[7] if len(p) > 7 and p[7] is not None else 0
                 if tp <= st["tlast"] or tp > t:
                     continue
+                if "px" in st and math.hypot(x - st["px"], y - st["py"]) > 300.0:      # its motion, for the wording
+                    lon_ = float(self.sim.proj.inv(x, y)[1])
+                    ang = (math.degrees(math.atan2(x - st["px"], y - st["py"])) + float(self.sim.proj.north_angle(lon_))
+                           + 360.0) % 360.0
+                    st["dir"] = DIR8[int((ang + 22.5) // 45) % 8]
+                st["px"], st["py"] = x, y
                 st["tlast"] = tp
                 if ef < 0:
                     continue
@@ -439,15 +629,14 @@ class StormReports:
                     if self._rng.random() < min(p_rep, 0.95):
                         st["reported"] = True
                         src = self._source("TOR")
-                        rem = self._rng.choice(["TORNADO ON THE GROUND.", "TORNADO TOUCHDOWN OBSERVED.",
-                                                "TORNADO ON THE GROUND. DEBRIS IN THE AIR." if ef >= 1 else
-                                                "BRIEF TORNADO OVER AN OPEN FIELD.",
-                                                "CONE TORNADO REPORTED." if ef >= 1 else "BRIEF ROPE TORNADO."])
-                        if ef >= 3:
-                            rem = self._rng.choice(["LARGE AND DESTRUCTIVE TORNADO ON THE GROUND.",
-                                                    "LARGE WEDGE TORNADO ON THE GROUND."])
-                        if night < 1.0:
-                            rem = "TORNADO CONFIRMED BY POWER FLASHES AND DEBRIS."
+                        band = "night" if night < 1.0 else "weak" if ef <= 0 else "mid" if ef <= 2 else "strong"
+                        if self._rng.random() < 0.15:
+                            band = "wrapped"
+                        rem = self._rng.choice(TOR_SEEN[band])
+                        mv = st.get("dir")
+                        if mv and self._rng.random() < 0.5:
+                            rem += f" MOVING {mv}."
+                        rem = self._join([rem, self._tail(src, 0.25)])
                         jx, jy = self._rng.gauss(0, 300.0), self._rng.gauss(0, 300.0)
                         self._make("TOR", tp, tp + self._delay(src) * 0.6, x + jx, y + jy, 0.0, "", src, rem,
                                    ef=int(ef), tor=int(tid))
@@ -459,34 +648,54 @@ class StormReports:
                         continue
                     st["towns"].add(k2)
                     if self._rng.random() < (0.9 if T["pop"][k2] >= 200 else 0.55):
-                        self._tor_damage(tid, ef, x, y, tp, T["name"][k2])
+                        self._tor_damage(tid, ef, x, y, tp, T["name"][k2],
+                                         home=(float(T["x"][k2]), float(T["y"][k2])))
                 # damage out in the country, now and then along a strong one
                 if ef >= 1 and tp - st["rural"] >= 360.0 and dk > 4000.0:
                     st["rural"] = tp
                     if self._rng.random() < 0.25 + 0.1 * ef:
                         self._tor_damage(tid, ef, x, y, tp, None)
 
-    def _tor_damage(self, tid, ef: int, x: float, y: float, tp: float, town: str | None) -> None:
+    def _tor_damage(self, tid, ef: int, x: float, y: float, tp: float, town: str | None, home=None) -> None:
         src = self._source("TORDMG")
-        where = f" IN {town.upper()}" if town else ""
+        e = max(int(ef), 0)
         if town is None:
-            rem = {0: "TREES SNAPPED ALONG A TORNADO PATH.", 1: "TORNADO DAMAGE TO A FARMSTEAD. BARN DESTROYED.",
-                   2: "TORNADO DESTROYED OUTBUILDINGS AND REMOVED THE ROOF OF A HOME.",
-                   3: "HOME DESTROYED BY A TORNADO. TREES DEBARKED."}.get(min(ef, 3), "")
-            if ef >= 4:
-                rem = "HOMES SWEPT AWAY BY A VIOLENT TORNADO."
+            own = list(TOR_RURAL[min(e, 4)])
+            region = self._region(x, y)
+            if region == "southeast" and e >= 1:
+                own += ["CHICKEN HOUSES DESTROYED", "PINE TREES SNAPPED IN A WIDE PATH"]
+            if region == "plains" and 1 <= e <= 3:
+                own += ["AN IRRIGATION PIVOT FLIPPED", "GRAIN BINS DESTROYED"]
+            picks = [self._rng.choice(own)]
+            more = [s for s in own + (TOR_RURAL[min(e, 4) - 1] if e >= 1 else []) if s not in picks]
+            if more and self._rng.random() < 0.4:
+                picks.append(self._rng.choice(more))
+            lead = self._rng.choice(["TORNADO DAMAGE IN OPEN COUNTRY.", "", "TORNADO CROSSED A COUNTY ROAD.", ""])
+            if "COUNTY ROAD" in lead and any("COUNTY ROAD" in p for p in picks):
+                lead = ""
+            rem = [lead] + [p + "." for p in picks]
         else:
-            rem = {0: f"TORNADO DAMAGE{where}. TREES AND POWER LINES DOWN.",
-                   1: f"TORNADO DAMAGE{where}. ROOF DAMAGE TO SEVERAL HOMES.",
-                   2: f"SIGNIFICANT TORNADO DAMAGE{where}. ROOFS REMOVED FROM HOMES.",
-                   3: f"SEVERE TORNADO DAMAGE{where}. SEVERAL HOMES DESTROYED."}.get(min(ef, 3), "")
-            if ef >= 4:
-                rem = f"CATASTROPHIC TORNADO DAMAGE{where}. MULTIPLE HOMES LEVELED. INJURIES REPORTED."
-        if self._rng.random() < 0.4:
-            rem += " TIME ESTIMATED FROM RADAR."
+            T_ = town.upper()
+            side = self._side(x, y, home)
+            leads = [f"TORNADO DAMAGE IN {T_}.", f"TORNADO MOVED THROUGH {T_}.", f"TORNADO DAMAGE REPORTED IN {T_}."]
+            if side and side != "CENTRAL":
+                leads += [f"TORNADO STRUCK THE {side} SIDE OF {T_}.", f"TORNADO DAMAGE ON THE {side} SIDE OF {T_}."]
+            elif side == "CENTRAL":
+                leads += [f"TORNADO MOVED THROUGH THE MIDDLE OF {T_}."]
+            picks = [self._rng.choice(TOR_TOWN[min(e, 5)])]
+            more = [s for s in TOR_TOWN[min(e, 5)] + (TOR_TOWN[min(e, 5) - 1] if e >= 1 else []) if s not in picks]
+            if more and self._rng.random() < 0.55:
+                picks.append(self._rng.choice(more))
+            rem = [self._rng.choice(leads),
+                   (" AND ".join(picks) if not any(" AND " in p for p in picks) else ". ".join(picks)) + "."]
+            if e >= 2 and self._rng.random() < 0.4:
+                rem.append(self._rng.choice(TOR_TAIL if e >= 3 else TOR_TAIL[:4]))
+            elif self._rng.random() < 0.25:
+                rem.append(self._rng.choice(TOR_TAIL[:2]))
+        rem.append(self._tail(src, 0.35))
         jx, jy = self._rng.gauss(0, 400.0), self._rng.gauss(0, 400.0)
-        self._make("TOR", tp, tp + self._delay(src), x + jx, y + jy, 0.0, "", src, rem, ef=int(ef), tor=int(tid),
-                   damage=True)
+        self._make("TOR", tp, tp + self._delay(src), x + jx, y + jy, 0.0, "", src, self._join(rem), ef=int(ef),
+                   tor=int(tid), damage=True)
 
     # ------------------------------------------------------------ measured gusts (METARs)
     def _measured(self, t: float) -> None:
@@ -556,8 +765,16 @@ class StormReports:
                 return mm - (old[-1][1] if old else hist[0][1])
             h1, h3 = ago(3600.0) / MM_IN, ago(3 * 3600.0) / MM_IN
             pop = float(T["pop"][k])
-            thr1 = FF_1H_CITY if pop >= 20000 else FF_1H
-            if (h1 >= thr1 or h3 >= FF_3H) and t - self._ff.get(k, -1.0e9) >= 3 * 3600.0:
+            thr1, thr3 = (FF_1H_CITY if pop >= 20000 else FF_1H), FF_3H
+            fl = getattr(self.sim, "flood", None)
+            if fl is not None:                       # the same local guidance as the flash flood warnings (flood.py)
+                try:
+                    g1, g3, _ = fl.ffg_at(float(T["x"][k]), float(T["y"][k]))
+                    if math.isfinite(g1):
+                        thr1, thr3 = g1, g3
+                except Exception:
+                    pass
+            if (h1 >= thr1 or h3 >= thr3) and t - self._ff.get(k, -1.0e9) >= 3 * 3600.0:
                 self._ff[k] = t                                  # one look per flood at a town
                 if self._rng.random() < min(0.5 + 0.5 * float(T["p"][k]), 0.97):
                     self._flood_report(k, h1, h3, t)
@@ -570,7 +787,7 @@ class StormReports:
                     src = self._source("HRAIN")
                     a, rr = self._rng.uniform(0, 2 * math.pi), self._rng.uniform(0.0, 0.8) * float(T["r"][k])
                     x, y = T["x"][k] + rr * math.sin(a), T["y"][k] + rr * math.cos(a)
-                    self._make("HRAIN", t, t + self._delay(src), x, y, round(tot, 2), f"M{tot:.2f} INCH", src,
+                    self._make("HRAIN", t, t + self._delay(src), x, y, round(tot, 2), f"M{tot:.2f} INCH", src, home=(float(T["x"][k]), float(T["y"][k])), remarks=
                                self._rng.choice(["STORM TOTAL RAINFALL SO FAR.", "RAIN GAUGE STORM TOTAL.",
                                                  f"{h1:.2f} INCHES IN THE LAST HOUR."]))
 
@@ -600,7 +817,7 @@ class StormReports:
             rem += f" {h1:.2f} INCHES OF RAIN IN THE PAST HOUR."
         a, rr = self._rng.uniform(0, 2 * math.pi), self._rng.uniform(0.0, 0.7) * float(T["r"][k])
         self._make("FFLD", t, t + self._delay(src), T["x"][k] + rr * math.sin(a), T["y"][k] + rr * math.cos(a),
-                   round(h1, 2), "", src, rem)
+                   round(h1, 2), "", src, rem, home=(float(T["x"][k]), float(T["y"][k])))
 
     # ------------------------------------------------------------ issuing
     def _deliver(self, t: float, everything: bool = False) -> None:

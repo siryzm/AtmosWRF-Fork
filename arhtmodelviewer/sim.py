@@ -517,6 +517,8 @@ class Simulation:
         self.warnings = WarningCenter(self)     # SPS / SVR / TOR polygons on the storms (warnings_auto.py)
         from .reports import StormReports
         self.reports = StormReports(self)       # local storm reports and the PNS (reports.py)
+        from .flood import FloodCenter
+        self.flood = FloodCenter(self)          # flash flood warnings, flood advisories / warnings (flood.py)
         from .metars import MetarNet
         self.metars = MetarNet(self)            # METARs at the real ASOS sites around the run (metars.py)
         self.metars.set_custom(s.get("metar_sites") or [])     # ... and the user's placed stations
@@ -1746,6 +1748,10 @@ class Simulation:
                                         log.exception("storm reports failed")
                                         eng.note("error", f"storm reports: {exc}")
                         try:
+                            self.flood.step(eng.t)          # flash flood warnings vs local guidance (flood.py)
+                        except Exception:
+                            log.exception("flood products failed")
+                        try:
                             self.reports.tick(eng.t)        # reports coming in, gusts, flooding, the PNS
                         except Exception as exc:
                             if not getattr(self, "_reports_failed", False):
@@ -2801,6 +2807,10 @@ class Simulation:
             fr.hail = json.loads(json.dumps(self.warnings.hail_json()))
         except Exception:
             fr.hail = []
+        try:                                   # the rotation icons now (warnings_auto.rot_json), frozen likewise
+            fr.rot = json.loads(json.dumps(self.warnings.rot_json()))
+        except Exception:
+            fr.rot = []
         for name, lst in per.items():
             fr.products[name] = products.compress(products.pack_frame_product(eng.t, name, lst))
         # storm-track swaths live on world tiles, so they stay after a patch moves on (_update_swaths)
@@ -3199,6 +3209,7 @@ class Simulation:
             d["cyclones"] = [self._cyclone_json(c) for c in self.cyclones]
             d["warnings"] = self.warnings.to_json()
             d["hail"] = self.warnings.hail_json()
+            d["rot"] = self.warnings.rot_json()
             d["reports"] = self.reports.to_json()
             d["reports_version"] = self.reports.version
             d["metars_version"] = self.metars.version

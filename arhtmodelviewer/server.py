@@ -584,8 +584,19 @@ class Handler(BaseHTTPRequestHandler):
                 sim = APP.sim
                 if sim is None or not getattr(sim, "warnings", None):
                     return self._json([])
-                return self._json([dict(d, headline=w.get("headline", ""))
-                                   for d, w in zip(sim.warnings.to_json(), sim.warnings.items)])
+                return self._json(sim.warnings.to_json())      # floods too (flood.py); headlines included
+            if path == "/api/frame/rot":
+                # the rotation icons when frame i was made: the map's replay
+                sim = APP.sim
+                if sim is None or not sim.frames:
+                    return self._json([])
+                fr = sim.frames
+                try:
+                    i = int(q.get("i", -1))
+                except ValueError:
+                    return self._error(400, "i: a frame number")
+                f = fr[i] if -len(fr) <= i < len(fr) else fr[-1]
+                return self._json(getattr(f, "rot", []))
             if path == "/api/frame/hail":
                 # the hail icons when frame i was made: the map's replay
                 sim = APP.sim
@@ -1139,6 +1150,13 @@ class Handler(BaseHTTPRequestHandler):
             # the run's recent cloud-to-ground strikes (sim.lightning_placefile)
             body = (sim.lightning_placefile() if sim is not None
                     else "Title: Atmos-WRF lightning" + chr(10) + "RefreshSeconds: 10" + chr(10))
+            return self._send(200, body.encode(), "text/plain")
+        if parts[0].lower() == "meso.txt" and len(parts) == 1:
+            # rotation icons: MDA mesocyclone circles, TDA TVS triangles (rotation.py)
+            if sim is None or sim.engine is None:
+                body = "Title: Atmos-WRF rotation" + chr(10) + "RefreshSeconds: 15" + chr(10)
+            else:
+                body = sim.warnings.rot_placefile(sim.proj)
             return self._send(200, body.encode(), "text/plain")
         if parts[0].lower() == "hail.txt" and len(parts) == 1:
             # hail detection icons (warnings_auto.hail_placefile)
