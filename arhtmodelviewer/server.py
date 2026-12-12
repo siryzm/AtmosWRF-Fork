@@ -585,6 +585,21 @@ class Handler(BaseHTTPRequestHandler):
                 if sim is None or not getattr(sim, "warnings", None):
                     return self._json([])
                 return self._json(sim.warnings.to_json())      # floods too (flood.py); headlines included
+            if path == "/api/point_sounding":
+                # the model's own column at a point now, with its parameters (pointsnd.py); x, y in the run's km
+                from . import pointsnd
+                sim = APP.sim
+                if sim is None or sim.engine is None:
+                    return self._error(409, "no run: point soundings come from a running (or paused) run")
+                try:
+                    x, y = float(q.get("x", "")) * 1000.0, float(q.get("y", "")) * 1000.0
+                except ValueError:
+                    return self._error(400, "x, y: the point in the run's km")
+                try:
+                    return self._json(_quick(sim, ("psnd", round(x / 100.0), round(y / 100.0), sim.engine.t),
+                                             lambda: pointsnd.point(sim, x, y)))
+                except Exception as exc:
+                    return self._error(500, f"point sounding: {exc}")
             if path == "/api/cwa":
                 # the County Warning Area borders and office ids for the map (cwa.py), in the run's km
                 from . import cwa

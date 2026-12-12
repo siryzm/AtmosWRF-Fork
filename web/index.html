@@ -746,6 +746,7 @@
       <select id="tornadoCore" title="Vortex core: a finer grid inside the zoom's finest one (Ultra ~55 m or Extreme ~37 m) that goes onto the zoom's own vortex whenever it is EF0 or stronger, follows it every half second of model time and goes again once the vortex weakens. It starts from the finer level's air, so the tornado carries on into it (nothing is rebuilt from the run's grid). ~10 m: the most detail, about twice the cost of ~20 m for the same box. ~20 m: a bigger tornado in a bigger box for the same cost. Changing it on a running core builds the core again from the level outside it"><option value="off">No core</option><option value="10">10 m core</option><option value="20">20 m core</option></select>
       <label class="chk" title="The vortex core's box (km a side): make it bigger than the tornado (at most half the zoom's box)">box <input id="tornadoCoreKm" type="number" value="0.8" min="0.2" max="3" step="0.1" style="width:48px"> km</label>
       <button id="tornadoView" class="tool hidden" title="The tornado zoom in 3-D, following it: the cloud (with the funnel when the model condenses one), the pressure drop, the spin and the updraft from the finest grid, with the pressure minimum's track and the air going into it">Tornado 3-D</button>
+      <button id="toolPsnd" class="tool" title="Point soundings: click anywhere on the map for the model's own sounding there now -- the storm grid's air inside a patch (inflow, cold pool, under the anvil), the environment outside -- as a Skew-T with the hodograph and the parameters (CAPE, CIN, LCL, SRH, shear, lapse rates, PWAT, STP, SCP). Pin a point to keep it on the map, updating every model step, and overlay pinned points to compare them; Save writes a SHARPpy / SPC text file">Point sounding</button>
       <button id="toolLoop" class="tool" title="Make an animated GIF loop of a radar product at a tilt over any range of volumes, framed on the map in view">Loop maker</button>
       <button id="toolWarnings" class="tool" title="Every warning of the run (SPS, SVR, TOR) as a WarnGen product you can read. Clicking inside a warning polygon on the map opens it too">Warnings</button>
       <button id="toolGusts" class="tool" title="Every measured gust of 30 kt (35 mph) or more at the METAR stations this run, real and placed (also saved as gusts.csv / gusts.txt in the run's folder)">Gusts</button>
@@ -906,6 +907,7 @@
 <script src="/static/js/loopmaker.js"></script>
 <script src="/static/js/chasetab.js"></script>
 <script src="/static/js/chase/lightning.js"></script>
+<script src="/static/js/pointsnd.js"></script>
 <script src="/static/js/app.js"></script>
 </body>
 </html>

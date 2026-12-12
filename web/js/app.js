@@ -863,6 +863,8 @@ async function poll() {
   S.run = st;
   Syn.onPoll(st);
   Survey.onPoll(st);
+  if (firstAdopt) PointSnd.reset();
+  else PointSnd.onPoll(st);                       // the point soundings read again each model step (pointsnd.js)
   if (firstAdopt) {
     S.detached = false;
     S.mapKey = ''; await reloadMap(); S.lastFrameCount = -1; S.frames = [];
@@ -1415,6 +1417,7 @@ function drawOverlay(g, m) {
     }
   }
   if (!S.detached) Metar.draw(g, m);
+  if (!S.detached) PointSnd.draw(g, m);
   drawTornadoZoom(g, m, run);
   Vol.drawBox(g, m);
   Trop.draw(g, m);
@@ -1567,7 +1570,7 @@ function setTool(t) {
   if (S.tool !== 'metar') S.metarMove = null;
   for (const [id, name] of [['toolStorm', 'storm'], ['toolZone', 'zone'], ['toolRadar', 'radar'], ['pickCenter', 'center'],
                             ['toolFront', 'front'], ['toolFire', 'fire'], ['toolBrush', 'brush'], ['ndSend', 'nudger'],
-                            ['synSndTool', 'synsnd'], ['synDomainTool', 'fire'], ['toolLow', 'tclow'], ['toolVolume', 'volume'], ['toolTornado', 'tornado'], ['toolMove', 'move'], ['toolDow', 'dow'], ['toolMetar', 'metar'], ['toolPocket', 'pocket'], ['toolDomShape', 'domshape']]) {
+                            ['synSndTool', 'synsnd'], ['synDomainTool', 'fire'], ['toolLow', 'tclow'], ['toolVolume', 'volume'], ['toolTornado', 'tornado'], ['toolMove', 'move'], ['toolDow', 'dow'], ['toolMetar', 'metar'], ['toolPocket', 'pocket'], ['toolDomShape', 'domshape'], ['toolPsnd', 'psnd']]) {
     $(id).classList.toggle('on', S.tool === name);
   }
   $('map').classList.toggle('crosshair', S.tool !== 'pan');
@@ -1582,6 +1585,7 @@ function setTool(t) {
     tornado: 'Drag a small box (2-10 km) around a tornado or the low-level mesocyclone: a ~100 m grid follows it',
     move: 'Drag a patch or a nest to move it (Shift when dropping a patch: lock it there) · click a storm: add a nest on it',
     synsnd: 'Click anywhere: the simulated sounding there (Weather tab)',
+    psnd: 'Click anywhere: the model\'s sounding there now (Pin it to keep it updating) · click the tool again to stop',
     tclow: 'Click over warm water to place a surface low (Tropics tab settings)',
     brush: 'Hold the mouse and paint: the low-level winds under the stroke change (Atmosphere tab settings)',
     pocket: 'Click the map: the sounding picked in the Atmosphere tab becomes a pocket there',
@@ -1594,7 +1598,10 @@ function setTool(t) {
 async function onMapClick(x, y) {
   if (S.tool === 'front') { Fronts.addPoint(x, y); return; }
   if (S.tool === 'tclow') { try { await Trop.place(x, y); } catch (e) { alert('Surface low: ' + e.message); } return; }
+  if (S.tool === 'psnd') { PointSnd.open(x, y); return; }   // the model's sounding there (pointsnd.js)
   if (S.tool === 'pan') {
+    const ps = PointSnd.hit(x, y);                       // a pinned point sounding's marker
+    if (ps) { PointSnd.open(ps.x, ps.y, ps.letter); return; }
     const st = Metar.hit(x, y);
     if (st) { Metar.card(st.icao); return; }
     const rp = ReportDots.hit(x, y, shownReports());       // a storm report's dot: its LSR (reportpanel.js)
@@ -2270,6 +2277,7 @@ function bindUI() {
   $('toolRadar').onclick = () => setTool('radar');
   $('toolDow').onclick = () => setTool('dow');
   $('toolMetar').onclick = () => { S.metarMove = null; setTool('metar'); };
+  $('toolPsnd').onclick = () => setTool('psnd');
   // the phone remote (remote.py): its switch, PINs and addresses
   const rmShow = d => { $('rmOn').checked = !!d.on; $('rmWatch').value = d.watch_pin; $('rmControl').value = d.control_pin;
     $('rmUrl').textContent = (d.urls || []).join('  or  '); };

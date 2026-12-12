@@ -542,3 +542,26 @@ aside#panel { width: 434px; min-width: 434px; flex-direction: row; }
 .rp-pnsbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; font-family: "Segoe UI", sans-serif; }
 #rpPnsText { white-space: pre; }
 #rpPnsBtn.active { background: rgba(80, 140, 255, .3); }
+
+/* point soundings (pointsnd.js): the model's column at a clicked point */
+.ps-card { right: 12px; top: 56px; min-width: 0; max-width: none; width: 640px; max-height: calc(100% - 80px); overflow-y: auto; }
+.ps-card .cyc-head { cursor: move; user-select: none; }
+.ps-card .ps-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; min-width: 0; }
+.ps-card .ps-btn, .ps-card select { font-size: 11px; padding: 1px 7px; }
+.ps-card .cyc-x { margin-left: 0; }
+.ps-card .ps-sub { color: var(--muted); font-size: 11px; margin-bottom: 6px; }
+.ps-card .ps-body { display: flex; gap: 8px; }
+.ps-card .ps-skew { width: 410px; height: 430px; border-radius: 6px; flex: none; }
+.ps-card .ps-side { display: flex; flex-direction: column; gap: 6px; flex: 1 1 auto; min-width: 0; }
+.ps-card .ps-hodo { width: 100%; aspect-ratio: 1; border-radius: 6px; }
+.ps-card .ps-pins { font-size: 11px; display: flex; flex-direction: column; gap: 2px; }
+.ps-card .ps-pin { cursor: pointer; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.ps-card .ps-pin.sel { border-color: #9be38b; }
+.ps-card .ps-diag table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 11px; font-variant-numeric: tabular-nums; }
+.ps-card .ps-diag th { text-align: right; color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--line); padding: 1px 6px; }
+.ps-card .ps-diag td { padding: 1px 6px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+.ps-card .ps-diag td:first-child { text-align: left; color: var(--muted); }
+.ps-card .ps-diag td.ref { color: var(--muted); }
+.ps-card .ps-diag td.u { text-align: left; color: var(--muted); }
+.ps-card .ps-diag td.mid { color: #e0a020; font-weight: 700; }
+.ps-card .ps-diag td.hi { color: #ff4040; font-weight: 700; }
