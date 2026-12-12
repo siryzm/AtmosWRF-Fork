@@ -811,6 +811,7 @@ function showPollLinks(p) {
   $('placeHail').textContent = base + 'hail.txt';
   $('placeLsr').textContent = base + 'lsr.txt';
   $('placeRot').textContent = base + 'meso.txt';
+  if ($('placeCwa')) $('placeCwa').textContent = base + 'cwa.txt';
   // every link in one go, for this PC and for each network address, to paste to friends
   $('copyPlacefiles').onclick = async () => {
     const files = [['Lightning', 'lightning.txt'], ['Warnings', 'warnings.txt'], ['METARs', 'metars.txt'],
@@ -1262,6 +1263,8 @@ function drawOverlay(g, m) {
   // the simulated weather (synoptic mode), then fronts and air masses, under everything else
   g.save(); Syn.draw(g, m); g.restore();
   g.save(); Fronts.draw(g, m); g.restore();
+  // the County Warning Area borders (cwa.py), under the warnings
+  if ($('showCwa') && $('showCwa').checked) drawCwa(g, m);
   // the automatic warnings in force (warnings_auto.py), NWS colours in a black casing
   const warnList = !S.live && S.frameWarn ? S.frameWarn : run && run.warnings;
   if ($('showWarnings').checked && warnList) drawWarnings(g, m, warnList);
@@ -1735,6 +1738,37 @@ function shownReports() {
   if (S.live || !S.frames.length) return S.run.reports;
   const fr = S.frames[S.frameIdx < 0 ? S.frames.length - 1 : Math.min(S.frameIdx, S.frames.length - 1)];
   return S.run.reports.filter(r => r.t_arr <= fr.t);
+}
+// County Warning Area borders (/api/cwa, cwa.py): fetched once per run, thin lines with each office's id
+const CWA = { run: null, data: null, busy: false };
+function drawCwa(g, m) {
+  const id = S.run && S.run.run_id;
+  if (CWA.run !== id && !CWA.busy) {
+    CWA.busy = true;
+    getJSON('/api/cwa').then(d => { CWA.data = d; CWA.run = id; map.redraw(); })
+      .catch(() => {}).finally(() => { CWA.busy = false; });
+  }
+  const d = CWA.data;
+  if (!d) return;
+  g.save();
+  g.lineJoin = 'round';
+  for (const pass of [[3, 'rgba(0,0,0,0.55)'], [1.2, 'rgba(255,255,255,0.85)']]) {
+    g.lineWidth = pass[0]; g.strokeStyle = pass[1]; g.setLineDash(pass[0] < 2 ? [6, 4] : []);
+    g.beginPath();
+    for (const l of d.lines) {
+      l.ring.forEach(([x, y], i) => { const [a, b] = m.toScreen(x, y); i ? g.lineTo(a, b) : g.moveTo(a, b); });
+      g.closePath();
+    }
+    g.stroke();
+  }
+  g.setLineDash([]);
+  g.font = 'bold 12px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (const lb of d.labels) {
+    const [a, b] = m.toScreen(lb.x, lb.y);
+    g.lineWidth = 3; g.strokeStyle = '#000'; g.strokeText(lb.id, a, b);
+    g.fillStyle = '#fff'; g.fillText(lb.id, a, b);
+  }
+  g.restore();
 }
 // rotation icons (warnings_auto.rot_json / rotation.py): yellow MDA circles (bigger with strength rank, thick from
 // rank 5), red TDA triangles (TVS filled, elevated ETVS outlined)
@@ -2341,6 +2375,7 @@ function bindUI() {
   $('showHail').onchange = () => map.redraw();
   $('showReports').onchange = () => map.redraw();
   $('showRot').onchange = () => map.redraw();
+  if ($('showCwa')) $('showCwa').onchange = () => map.redraw();
   $('showStarts').onchange = () => map.redraw();
   // a TDWR's velocities come folded (its Nyquist is ~20 m/s): dealiasing off by default for one
   // the world radars into GR2Analyst's own site list (gr2sites.py): one Windows permission prompt

@@ -52,7 +52,7 @@ const WarnPanel = (() => {
     $('wpTitle').textContent = `${list.filter(w => w.active).length} in effect, ${list.length} this run`;
     $('wpList').innerHTML = shown.map(w => `<div class="wp-item${w.id === current ? ' sel' : ''}${w.active ? '' : ' old'}" data-id="${w.id}">
         <span class="wp-swatch" style="background:${COLOR[w.code] || '#ccc'}"></span>
-        <div><b>${esc(NAME[w.code] || w.code)}</b> <span class="meta">#${w.id}</span><br>
+        <div><b>${esc(NAME[w.code] || w.code)}</b> <span class="meta">${w.office ? esc(w.office) + ' #' + (w.etn || w.id) : '#' + w.id}</span><br>
         <span class="meta">${w.storm != null ? 'storm ' + w.storm : 'flooding'} · ${esc(w.hazard)}${w.active ? '' : ' · ended'}</span></div></div>`).join('')
       || `<div class="hint">${all ? 'No warnings this run yet.' : 'No warnings in effect. Tick "expired too" to see the earlier ones.'}</div>`;
     $('wpList').querySelectorAll('.wp-item').forEach(el => el.onclick = () => show(+el.dataset.id));

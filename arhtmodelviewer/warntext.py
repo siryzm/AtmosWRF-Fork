@@ -211,8 +211,9 @@ class WarnText:
         part = (ns[:-3] + ew if ns and ew else ns or ew or "central")    # north(ern)+eastern -> northeastern
         return f"{part} {name}"
 
-    def counties_in(self, poly: np.ndarray) -> list[tuple[str, str, str]]:
-        """(part, county label, region) of each county the polygon covers, biggest share first."""
+    def counties_in(self, poly: np.ndarray, oid: str | None = None) -> list[tuple[str, str, str]]:
+        """(part, county label, region) of each county the polygon covers, biggest share first.  With an office
+        id: only that office's counties (a piece cut at a CWA border can graze the next county over)."""
         x0, y0 = poly.min(axis=0); x1, y1 = poly.max(axis=0)
         step = max((x1 - x0), (y1 - y0)) / 60.0
         gx, gy = np.meshgrid(np.arange(x0, x1, step) + step / 2, np.arange(y0, y1, step) + step / 2)
@@ -230,6 +231,10 @@ class WarnText:
             n = int(m.sum())
             if n == 0:
                 continue
+            if oid is not None and n < 3:
+                continue                        # a border county grazed by the CWA file's simplified line
+            if oid is not None and self._cwa_of(float(px[m].mean()), float(py[m].mean())) not in (None, oid):
+                continue
             share = n * step * step / max(c["area"], 1.0)
             ccx = np.mean(np.concatenate([r[:, 0] for r in c["rings"]]))
             ccy = np.mean(np.concatenate([r[:, 1] for r in c["rings"]]))
@@ -245,6 +250,15 @@ class WarnText:
             out.append((n, part, self._county_label(c), self._region(c["state"], ccx, ccy), c["state"]))
         out.sort(key=lambda t: -t[0])
         return [(p, l, r) for _, p, l, r, _ in out]
+
+    def _cwa_of(self, x: float, y: float):
+        try:
+            from . import cwa
+            m = cwa.get(self.sim)
+            k = m.locate(x, y) if m is not None else None
+            return m.ids[k] if k is not None else None
+        except Exception:
+            return None
 
     def towns_in(self, poly: np.ndarray, most: int = 12) -> list[str]:
         x0, y0 = poly.min(axis=0); x1, y1 = poly.max(axis=0)
@@ -278,7 +292,16 @@ class WarnText:
         return f"{round(d / M_MI):.0f} miles {COMPASS16[int((ang + 11.25) // 22.5) % 16]} of {best['name']}"
 
     def office(self, x: float, y: float) -> tuple[str, str]:
-        """(the issuing office's name, its 3-letter id) from the nearest WSR-88D."""
+        """(the issuing office's name, its 3-letter id): the County Warning Area the point is in (cwa.py), or
+        outside the CWAs the nearest WSR-88D's office."""
+        try:
+            from . import cwa
+            m = cwa.get(self.sim)
+            k = m.locate(x, y) if m is not None else None
+            if k is not None:
+                return m.office(k)
+        except Exception:
+            pass
         if not self._radars:
             return "the Storm Prediction Center", "XXX"
         r = min(self._radars, key=lambda r: math.hypot(r["x"] - x, r["y"] - y))
@@ -327,7 +350,7 @@ class WarnText:
             state = min(self._cities, key=lambda c: math.hypot(c["x"] - ax, c["y"] - ay))["state"]
         else:
             state = ""
-        office, oid = self.office(ax, ay)              # the office whose area the storm is in
+        office, oid = w["office"] if w.get("office") else self.office(ax, ay)   # the CWA's office (its piece)
         words = office.split("/")[0].split()
         while len(words) > 1 and len(words[-1]) == 2 and words[-1].isupper():     # drop the state(s)
             words.pop()
@@ -343,7 +366,7 @@ class WarnText:
         mph = int(round(spd * MS_MPH / 5.0) * 5)
         moving = (f"moving {COMPASS16[int((toward + 11.25) // 22.5) % 16]} at {mph} mph" if spd > 2.0
                   else "nearly stationary")
-        counties = self.counties_in(poly)
+        counties = self.counties_in(poly, w["office"][1] if w.get("office") else None)
         towns = self.towns_in(poly)
         where = self.near(ax, ay)
         code = w["kind"]
@@ -513,7 +536,8 @@ class WarnText:
         L.append("")
         L.append("$$")
         L.append("")
-        L.append(f"ATMOS-WRF {oid}  (simulated product {w['id']}, storm {w['storm']})")
+        L.append(f"ATMOS-WRF {oid}  (simulated product {w['id']}, {oid} {w['kind']} #{w.get('etn') or w['id']}, "
+                 f"storm {w['storm']})")
         return "\n".join(L) + "\n"
 
 

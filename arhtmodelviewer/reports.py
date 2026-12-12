@@ -49,6 +49,7 @@ VORTEX_VROT = 25.0           # m/s of low-level Vrot: a near-ground vortex, conf
 RURAL_HAIL, RURAL_WIND = 1.0, 58.0      # in, mph: what a spotter in the country stops to report
 RURAL_RATE = 0.002           # rural reports per km2 of such hazard per minute
 FF_1H, FF_1H_CITY, FF_3H = 2.0, 1.5, 3.0     # in: flash flooding at a town
+DAMAGE_MOST = 80             # damage reports listed in the PNS at most (tornadoes first, then the strongest winds)
 QUIET_PNS = 3600.0           # s without a new report: the event is over, the PNS goes out
 MEASURED_KT = 50.0           # kt: a METAR gust this strong is an LSR
 
@@ -892,9 +893,11 @@ class StormReports:
                 else f"{start:%B} {start.day} TO {now:%B} {now.day} {now.year}")
         L = ["PUBLIC INFORMATION STATEMENT", f"NATIONAL WEATHER SERVICE {office.upper()}",
              f"{now.hour % 12 or 12}{now.minute:02d} {ampm(now)} {now.tzname()} {now:%a %b} {now.day} {now.year}".upper(),
-             "", f"...{'' if final else 'PRELIMINARY '}PEAK WIND GUSTS AND RAINFALL TOTALS FROM {span.upper()}...", "",
+             "", f"...{'' if final else 'PRELIMINARY '}PEAK WIND GUSTS, RAINFALL TOTALS AND DAMAGE REPORTS FROM "
+                 f"{span.upper()}...", "",
              "THE FOLLOWING ARE THE HIGHEST MEASURED WIND GUSTS AND RAINFALL TOTALS",
-             "FROM THE EVENT, FROM AUTOMATED STATIONS AND WEATHER OBSERVERS.",
+             "FROM THE EVENT, FROM AUTOMATED STATIONS AND WEATHER OBSERVERS, AND THE",
+             "TORNADO AND THUNDERSTORM WIND DAMAGE REPORTS RECEIVED.",
              "ALL DATA ARE PRELIMINARY AND SUBJECT TO CHANGE.", ""]
 
         def grouped(rows, unit, fmt):
@@ -939,6 +942,32 @@ class StormReports:
             L += grouped(rain, "IN", rfmt)
         else:
             L += ["NO RAINFALL TOTALS OF 0.10 INCH OR MORE.", ""]
+        # the damage reports that came in: tornado damage and thunderstorm wind damage, by state and county
+        dmg = [r for r in self.items if r["code"] in ("TOR", "WDMG")]
+        if len(dmg) > DAMAGE_MOST:      # the most significant: tornadoes first, then the strongest winds
+            dmg = sorted(dmg, key=lambda r: (r["code"] != "TOR", -(r.get("ef") or 0), -(r["mag"] or 0)))[:DAMAGE_MOST]
+        L += ["**************** DAMAGE REPORTS ****************", "",
+              "LOCATION                    TIME/DATE      EVENT          MAG       LAT/LON          SOURCE", ""]
+        if dmg:
+            from .warntext import STATE_NAMES
+            bucket = {}
+            for r in dmg:
+                bucket.setdefault(r["st"], {}).setdefault(r["county"] or "UNKNOWN", []).append(r)
+            for st in sorted(bucket):
+                L += [f"...{STATE_NAMES.get(st, st).upper()}...", ""]
+                for cn in sorted(bucket[st]):
+                    L.append(f"...{cn} COUNTY...")
+                    for r in sorted(bucket[st][cn], key=lambda r: r["t"]):
+                        d = wt._clock(r["t"], r["st"], r["lon"])
+                        ev = "TORNADO" if r["code"] == "TOR" else "TSTM WND DMG"
+                        L.append(f"{r['city'][:26]:<28}{hm(d)} {d:%m/%d}  {ev:<15}{r['magtxt'][:9]:<10}"
+                                 f"{_ll(r['lat'], r['lon'], '/'):<17}{r['source']}")
+                        L += ["    " + s for s in _wrap(r["remarks"], 64)]
+                    L.append("")
+            if len(self.items) and sum(r["code"] in ("TOR", "WDMG") for r in self.items) > DAMAGE_MOST:
+                L += [f"(THE {DAMAGE_MOST} MOST SIGNIFICANT DAMAGE REPORTS ARE LISTED. ALL REPORTS ARE IN THE LSRS.)", ""]
+        else:
+            L += ["NO TORNADO OR THUNDERSTORM WIND DAMAGE REPORTS.", ""]
         # what came in as storm reports
         by = {}
         for r in self.items:

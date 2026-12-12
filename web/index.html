@@ -580,6 +580,7 @@
       <p class="hint">Hail detection (triangles with POH, POSH and MESH): Placefile Manager → + → <code id="placeHail"></code>.</p>
       <p class="hint">Storm reports (SPC-coloured icons, the LSR on hover): Placefile Manager → + → <code id="placeLsr"></code>.</p>
       <p class="hint">Rotation (MDA mesocyclone circles, TVS triangles): Placefile Manager → + → <code id="placeRot"></code>.</p>
+      <p class="hint">County Warning Area borders (each NWS office's area, with its id): Placefile Manager → + → <code id="placeCwa"></code>.</p>
       <div class="row buttons"><button id="copyPlacefiles" title="Copies the polling feed and every placefile link, for this PC and for other computers on your network, ready to paste to friends">Copy all feed &amp; placefile links</button></div>
       <p class="hint">Other computers reach the feed and placefiles through the network addresses above (or Tailscale), not through chase mode's internet link.</p>
     </section>
@@ -729,6 +730,7 @@
       <label class="chk"><input id="smooth" type="checkbox"> Smooth</label>
       <label class="chk"><input id="showPatches" type="checkbox" checked> Patches</label>
       <label class="chk"><input id="showCounties" type="checkbox" checked> Counties</label>
+      <label class="chk" title="The NWS County Warning Area borders (offices' areas, April 2026), with each office's id. Automatic warnings are issued by the office whose area they are in, and are cut at these borders (also a GR2Analyst placefile, Radar tab)"><input id="showCwa" type="checkbox"> CWA borders</label>
       <label class="chk" title="The automatic warnings on the run's storms: special weather statements, severe thunderstorm and tornado warnings, PDS and tornado emergencies (also a GR2Analyst placefile, Radar tab)"><input id="showWarnings" type="checkbox" checked> Warnings</label>
       <label class="chk" title="Hail detection icons, as GR2Analyst draws the NEXRAD hail algorithm's: a triangle on each storm with a 10 %+ probability of hail (POH), filled green from a 50 % probability of severe hail (POSH), sized and labelled by MESH. Hover one for the numbers. Also a GR2Analyst placefile (Radar tab)"><input id="showHail" type="checkbox" checked> Hail</label>
       <label class="chk" title="Rotation detections like GR2Analyst's NEXRAD icons: yellow mesocyclone circles (MDA; bigger with strength rank, thick from rank 5 'meso'), red TVS triangles (filled; an elevated ETVS outlined). Hover one for its rank, Vrot, base, top and delta-V. Also a GR2Analyst placefile (Radar tab)"><input id="showRot" type="checkbox" checked> Rotation</label>

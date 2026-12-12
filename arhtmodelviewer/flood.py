@@ -455,15 +455,29 @@ class FloodCenter:
         mins = {"FFW": FFW_MIN + (60.0 if "considerable" in tags or "catastrophic" in tags else 0.0),
                 "FA": FA_MIN, "FLW": FLW_MIN}[kind]
         poly = np.asarray(poly, float)
-        w = dict(id=wc.new_id(), kind=kind, tags=sorted(set(tags)), storm=None, t0=t,
-                 t1=t1 if t1 is not None else t + mins * 60.0, wall0=wc.now(), wall1=None, active=True, poly=poly,
-                 anchor=tuple(poly.mean(axis=0)), hazard=self._hazard(kind, tags, st))
-        w["text"] = self._text(w, st, statement, obs)
-        w["headline"] = next((ln for ln in w["text"].splitlines() if ln and not ln.startswith("BULLETIN")), kind)
-        wc.floods.append(w)
-        wc.save_text(w)
-        how = f" (replaces #{replaces['id']})" if replaces is not None else ""
-        self.sim.engine.note("warning", f"{wc.code(w)} #{w['id']}{how} ({w['hazard']})")
+        if replaces is not None and not statement:            # a new polygon: the old one's other pieces go too
+            for o in wc.floods:
+                if o["active"] and o.get("family") == replaces.get("family"):
+                    wc.end(o)
+        home = tuple(poly.mean(axis=0))
+        pieces = ([(replaces.get("office"), poly)] if statement and replaces is not None
+                  else wc.split_cwa(poly, home))                  # one product per office (cwa.py)
+        family = None
+        for office, piece in pieces:
+            piece = np.asarray(piece, float)
+            w = dict(id=wc.new_id(), kind=kind, tags=sorted(set(tags)), storm=None, t0=t,
+                     t1=t1 if t1 is not None else t + mins * 60.0, wall0=wc.now(), wall1=None, active=True,
+                     poly=piece, anchor=tuple(piece.mean(axis=0)), hazard=self._hazard(kind, tags, st),
+                     office=office, etn=wc.etn(office, kind))
+            family = w["id"] if family is None else family
+            w["family"] = family
+            w["text"] = self._text(w, st, statement, obs)
+            w["headline"] = next((ln for ln in w["text"].splitlines() if ln and not ln.startswith("BULLETIN")), kind)
+            wc.floods.append(w)
+            wc.save_text(w)
+            how = f" (replaces #{replaces['id']})" if replaces is not None and w["id"] == family else ""
+            who = f" {office[1]}" if office else ""
+            self.sim.engine.note("warning", f"{wc.code(w)} #{w['id']}{who}{how} ({w['hazard']})")
 
     @staticmethod
     def _hazard(kind: str, tags: list, st: dict) -> str:
@@ -485,7 +499,7 @@ class FloodCenter:
         here = wt._county_of(ax, ay)
         state = here["state"] if here is not None else (
             min(wt._cities, key=lambda c: math.hypot(c["x"] - ax, c["y"] - ay))["state"] if wt._cities else "")
-        office, oid = wt.office(ax, ay)
+        office, oid = w["office"] if w.get("office") else wt.office(ax, ay)
         words = office.split("/")[0].split()
         while len(words) > 1 and len(words[-1]) == 2 and words[-1].isupper():
             words.pop()
@@ -493,7 +507,7 @@ class FloodCenter:
         issued = wt._clock(w["t0"], state, lon_a)
         until = wt._clock(w["t1"], state, lon_a)
         stamp = f"{wt._hm(issued)} {issued:%a %b} {issued.day} {issued.year}"
-        counties = wt.counties_in(poly)
+        counties = wt.counties_in(poly, w["office"][1] if w.get("office") else None)
         towns = wt.towns_in(poly, most=10)
         kind, tags = w["kind"], set(w["tags"])
         cty_lines = [f"  {(p + ' ') if p else ''}{lab} in {reg}..." for p, lab, reg in counties[:8]] or \

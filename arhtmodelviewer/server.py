@@ -585,6 +585,11 @@ class Handler(BaseHTTPRequestHandler):
                 if sim is None or not getattr(sim, "warnings", None):
                     return self._json([])
                 return self._json(sim.warnings.to_json())      # floods too (flood.py); headlines included
+            if path == "/api/cwa":
+                # the County Warning Area borders and office ids for the map (cwa.py), in the run's km
+                from . import cwa
+                m = cwa.get(APP.sim) if APP.sim is not None else None
+                return self._json(m.to_json() if m is not None else dict(lines=[], labels=[]))
             if path == "/api/frame/rot":
                 # the rotation icons when frame i was made: the map's replay
                 sim = APP.sim
@@ -1150,6 +1155,12 @@ class Handler(BaseHTTPRequestHandler):
             # the run's recent cloud-to-ground strikes (sim.lightning_placefile)
             body = (sim.lightning_placefile() if sim is not None
                     else "Title: Atmos-WRF lightning" + chr(10) + "RefreshSeconds: 10" + chr(10))
+            return self._send(200, body.encode(), "text/plain")
+        if parts[0].lower() == "cwa.txt" and len(parts) == 1:
+            # the NWS County Warning Area borders (cwa.py)
+            from . import cwa
+            m = cwa.get(sim) if sim is not None else None
+            body = m.placefile() if m is not None else "Title: Atmos-WRF CWA borders" + chr(10) + "RefreshSeconds: 60" + chr(10)
             return self._send(200, body.encode(), "text/plain")
         if parts[0].lower() == "meso.txt" and len(parts) == 1:
             # rotation icons: MDA mesocyclone circles, TDA TVS triangles (rotation.py)

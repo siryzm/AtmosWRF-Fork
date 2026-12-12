@@ -146,6 +146,7 @@ class WarningCenter:
         self.sim = sim
         self.items: list[dict] = []
         self.floods: list[dict] = []    # flash flood warnings, flood advisories, flood warnings (flood.py)
+        self._etns: dict = {}           # (office, kind) -> its last number (etn)
         self._next = 1
         self._last = -1e9
         self._rng = random.Random(int(sim.settings.get("seed", 1) or 1) * 31 + 7)
@@ -401,7 +402,8 @@ class WarningCenter:
                          kind == "TOR" and w["kind"] == "TOR"
                          and math.hypot(w["anchor"][0] - px, w["anchor"][1] - py) < TOR_SAME))
                      and (w["kind"] == kind or (kind != "TOR" and RANK[w["kind"]] > RANK[kind]))]
-            if cover and not (mine and _inside(mine[-1]["poly"], px, py)):
+            home = next((w for w in reversed(mine) if _inside(w["poly"], px, py)), None)
+            if cover and home is None:
                 if kind == "TOR":
                     mine = [w for w in cover if w["kind"] == "TOR"]
                 else:
@@ -410,8 +412,9 @@ class WarningCenter:
             for low in self.items:
                 if low["active"] and low["storm"] == s["storm"] and RANK[low["kind"]] < RANK[kind]:
                     self._end(low, now)
-            if mine and _inside(mine[-1]["poly"], px, py):
-                w = mine[-1]
+            home = next((w for w in reversed(mine) if _inside(w["poly"], px, py)), None)
+            if home is not None:
+                w = home
                 new_tags = self._merged_tags(kind, w["tags"], tags, w["poly"], s)
                 if kind == "TOR" and w["t1"] - t <= TOR_EXTEND_LEFT and self._rng.random() < TOR_EXTEND:
                     self._issue(kind, sorted(set(new_tags) | {"extended"}), s, t, now, replaces=w)
@@ -500,18 +503,55 @@ class WarningCenter:
                 return
         if replaces is not None:
             self._end(replaces, now)
+            if fresh:                           # a new polygon: the old one's pieces in other offices go too
+                for o in self.items + self.floods:
+                    if o["active"] and o.get("family") == replaces.get("family"):
+                        self._end(o, now)
         t1 = t + SHAPE[kind][0] * 60.0 if t1 is None else t1
         anchor = (s["tx"], s["ty"]) if kind == "TOR" else (s["cx"], s["cy"])
-        w = dict(id=self._next, kind=kind, tags=list(tags), storm=s["storm"], t0=t, t1=t1, wall0=now, wall1=None,
-                 active=True, poly=poly, anchor=anchor, hazard=self._hazard(kind, s, tags))
-        self.items.append(w)
-        self._next += 1
-        self._write_text(w, s, "svs" if (replaces is not None and "extended" not in tags
-                                          and poly is replaces.get("poly")) else "new")
-        how = ""
-        if replaces is not None:
-            how = f" (extends #{replaces['id']})" if "extended" in tags else f" (replaces #{replaces['id']})"
-        self.sim.engine.note("warning", f"{self.code(w)} #{w['id']} for storm {s['storm']}{how} ({w['hazard']})")
+        if fresh:                               # one warning per office whose area it covers (cwa.py)
+            pieces = self.split_cwa(poly, anchor)
+        else:                                   # the same polygon: the same office
+            pieces = [(replaces.get("office") if replaces is not None else None, poly)]
+        family = None
+        for office, piece in pieces:
+            w = dict(id=self._next, kind=kind, tags=list(tags), storm=s["storm"], t0=t, t1=t1, wall0=now,
+                     wall1=None, active=True, poly=piece, anchor=anchor, hazard=self._hazard(kind, s, tags),
+                     office=office, etn=self.etn(office, kind))
+            family = w["id"] if family is None else family
+            w["family"] = family
+            self.items.append(w)
+            self._next += 1
+            self._write_text(w, s, "svs" if (replaces is not None and "extended" not in tags
+                                              and poly is replaces.get("poly")) else "new")
+            how = ""
+            if replaces is not None and w["id"] == family:
+                how = f" (extends #{replaces['id']})" if "extended" in tags else f" (replaces #{replaces['id']})"
+            elif w["id"] != family:
+                how = f" (its part in another office's area, with #{family})"
+            who = f" {office[1]}" if office else ""
+            self.sim.engine.note("warning", f"{self.code(w)} #{w['id']}{who} for storm {s['storm']}{how} "
+                                            f"({w['hazard']})")
+
+    # ------------------------------------------------------------ County Warning Areas (cwa.py)
+    def split_cwa(self, poly, home) -> list:
+        """[(office (name, id) or None, piece), ...]: a polygon cut along the CWA borders, home's office first."""
+        try:
+            from . import cwa
+            m = cwa.get(self.sim)
+            if m is not None:
+                return [((m.office(k) if k is not None else None), p) for k, p in m.split(poly, home)]
+        except Exception as exc:
+            if not getattr(self, "_cwa_failed", False):
+                self._cwa_failed = True
+                self.sim.engine.note("error", f"County Warning Areas: {exc}")
+        return [(None, poly)]
+
+    def etn(self, office, kind: str) -> int:
+        """Each office's own number for its products of a kind, counting up through the run (as VTEC's ETN)."""
+        key = ((office[1] if office else "---"), kind)
+        self._etns[key] = self._etns.get(key, 0) + 1
+        return self._etns[key]
 
     # ------------------------------------------------------------ for flood.py's products
     def new_id(self) -> int:
@@ -687,7 +727,8 @@ class WarningCenter:
     def to_json(self) -> list:
         return [dict(id=w["id"], code=self.code(w), kind=w["kind"], tags=w["tags"], storm=w["storm"], t0=w["t0"],
                      t1=w["t1"], active=w["active"], hazard=w["hazard"], has_text="text" in w,
-                     headline=w.get("headline", ""),
+                     headline=w.get("headline", ""), office=(w["office"][1] if w.get("office") else None),
+                     etn=w.get("etn"),
                      poly=[[round(float(x) / 1000, 2), round(float(y) / 1000, 2)] for x, y in w["poly"]])
                 for w in self.items + self.floods]
 
@@ -717,7 +758,8 @@ class WarningCenter:
                      + (" - PARTICULARLY DANGEROUS SITUATION" if code == "TORP" else "")
                      + (" - TORNADO EMERGENCY" if code == "TORE" else "")
                      + (f" ({w['tags'][0].upper()})" if code in ("SVRC", "SVRD") else "")
-                     + (f"\\nStorm {w['storm']}" if w["storm"] is not None else "\\nFlooding")
+                     + (f"\\n{w['office'][1]} " if w.get("office") else "\\n")
+                     + (f"Storm {w['storm']}" if w["storm"] is not None else "Flooding")
                      + f", #{w['id']}  {hhmm(w['t0'])} - {hhmm(w['t1'])}\\nHAZARD...{w['hazard']}")
             if PLACEFILE_TEXT and w.get("text"):
                 body = w["text"].split("$$")[0].rstrip().replace('"', "'").replace("\\", "/")
