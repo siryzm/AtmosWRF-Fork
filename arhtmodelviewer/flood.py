@@ -463,19 +463,20 @@ class FloodCenter:
         pieces = ([(replaces.get("office"), poly)] if statement and replaces is not None
                   else wc.split_cwa(poly, home))                  # one product per office (cwa.py)
         family = None
-        for office, piece in pieces:
+        for n_piece, (office, piece) in enumerate(pieces):
             piece = np.asarray(piece, float)
             w = dict(id=wc.new_id(), kind=kind, tags=sorted(set(tags)), storm=None, t0=t,
                      t1=t1 if t1 is not None else t + mins * 60.0, wall0=wc.now(), wall1=None, active=True,
                      poly=piece, anchor=tuple(piece.mean(axis=0)), hazard=self._hazard(kind, tags, st),
                      office=office, etn=wc.etn(office, kind))
-            family = w["id"] if family is None else family
+            if family is None:
+                family = replaces.get("family", w["id"]) if (statement and replaces is not None) else w["id"]
             w["family"] = family
             w["text"] = self._text(w, st, statement, obs)
             w["headline"] = next((ln for ln in w["text"].splitlines() if ln and not ln.startswith("BULLETIN")), kind)
             wc.floods.append(w)
             wc.save_text(w)
-            how = f" (replaces #{replaces['id']})" if replaces is not None and w["id"] == family else ""
+            how = f" (replaces #{replaces['id']})" if replaces is not None and n_piece == 0 else ""
             who = f" {office[1]}" if office else ""
             self.sim.engine.note("warning", f"{wc.code(w)} #{w['id']}{who}{how} ({w['hazard']})")
 

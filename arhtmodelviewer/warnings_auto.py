@@ -402,7 +402,7 @@ class WarningCenter:
                          kind == "TOR" and w["kind"] == "TOR"
                          and math.hypot(w["anchor"][0] - px, w["anchor"][1] - py) < TOR_SAME))
                      and (w["kind"] == kind or (kind != "TOR" and RANK[w["kind"]] > RANK[kind]))]
-            home = next((w for w in reversed(mine) if _inside(w["poly"], px, py)), None)
+            home = self._home(mine, px, py)
             if cover and home is None:
                 if kind == "TOR":
                     mine = [w for w in cover if w["kind"] == "TOR"]
@@ -412,7 +412,7 @@ class WarningCenter:
             for low in self.items:
                 if low["active"] and low["storm"] == s["storm"] and RANK[low["kind"]] < RANK[kind]:
                     self._end(low, now)
-            home = next((w for w in reversed(mine) if _inside(w["poly"], px, py)), None)
+            home = self._home(mine, px, py)
             if home is not None:
                 w = home
                 new_tags = self._merged_tags(kind, w["tags"], tags, w["poly"], s)
@@ -514,24 +514,40 @@ class WarningCenter:
         else:                                   # the same polygon: the same office
             pieces = [(replaces.get("office") if replaces is not None else None, poly)]
         family = None
-        for office, piece in pieces:
+        for n_piece, (office, piece) in enumerate(pieces):
             w = dict(id=self._next, kind=kind, tags=list(tags), storm=s["storm"], t0=t, t1=t1, wall0=now,
                      wall1=None, active=True, poly=piece, anchor=anchor, hazard=self._hazard(kind, s, tags),
                      office=office, etn=self.etn(office, kind))
-            family = w["id"] if family is None else family
+            if family is None:                  # the storm's own piece keeps the whole polygon for _home
+                w["outer"] = poly if fresh else (replaces.get("outer") if replaces is not None else None)
+            if family is None:                  # a new polygon starts a family; the same polygon stays in its own
+                family = replaces.get("family", w["id"]) if (replaces is not None and not fresh) else w["id"]
             w["family"] = family
             self.items.append(w)
             self._next += 1
             self._write_text(w, s, "svs" if (replaces is not None and "extended" not in tags
                                               and poly is replaces.get("poly")) else "new")
             how = ""
-            if replaces is not None and w["id"] == family:
+            if replaces is not None and n_piece == 0:
                 how = f" (extends #{replaces['id']})" if "extended" in tags else f" (replaces #{replaces['id']})"
-            elif w["id"] != family:
+            elif n_piece > 0:
                 how = f" (its part in another office's area, with #{family})"
             who = f" {office[1]}" if office else ""
             self.sim.engine.note("warning", f"{self.code(w)} #{w['id']}{who} for storm {s['storm']}{how} "
                                             f"({w['hazard']})")
+
+    @staticmethod
+    def _home(mine: list, px: float, py: float):
+        """The storm's warning it is in: a piece whose polygon has it, or the piece it was issued in while it is
+        still inside the polygon as drawn (before the cut at the offices' borders), so a storm in a sliver that
+        was cut off is not warned for again every minute."""
+        for w in reversed(mine):
+            if _inside(w["poly"], px, py):
+                return w
+        for w in reversed(mine):
+            if w.get("outer") is not None and _inside(w["outer"], px, py):
+                return w
+        return None
 
     # ------------------------------------------------------------ County Warning Areas (cwa.py)
     def split_cwa(self, poly, home) -> list:

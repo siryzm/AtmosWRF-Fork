@@ -1,7 +1,9 @@
 """County Warning Areas: which NWS office (WFO) is responsible for a place, and warning polygons clipped to the
 offices' borders, as WarnGen clips them.  Local addition, 2026-12-12.
 
-data/cwa.npz is NWS GIS's CWA shapefile (w_16ap26, valid 16 April 2026), simplified to ~300 m.  For a run it is
+data/cwa.npz is NWS GIS's CWA shapefile (w_16ap26, valid 16 April 2026), simplified to ~300 m, plus the same areas
+reaching out over the sea, the Great Lakes and the borders (each outside place to the nearest office, ~130 km out;
+built offline) -- lookups and cutting use those, so warnings are only cut where two offices meet.  For a run it is
 projected once into the run's map metres (CWAMap, cached on the sim).
 
 * office lookup: locate(x, y) -> the CWA a point is in (warntext.WarnText.office asks this first, so warnings,
@@ -137,13 +139,22 @@ class CWAMap:
         d = np.load(DATA)
         self.ids = [str(s) for s in d["ids"]]
         self.names = [str(s) for s in d["names"]]
-        lonlat = d["xy"].astype(float)
-        off = d["off"]
-        ring_cwa = d["ring_cwa"]
+        self._json = self._place = None
+        # the offices' areas as drawn (the coasts are their edges) ...
+        self.rings, self.ll, self.ring_cwa, self.rbox = self._load(proj, d["xy"], d["off"], d["ring_cwa"])
+        # ... and reaching out over the sea, the lakes and the border (each outside place to the nearest office):
+        # who is responsible, and where warnings are cut -- only where two offices meet, never at the coast
+        if "exy" in d:
+            self.erings, _, self.ering_cwa, self.erbox = self._load(proj, d["exy"], d["eoff"], d["ering_cwa"])
+        else:
+            self.erings, self.ering_cwa, self.erbox = self.rings, self.ring_cwa, self.rbox
+
+    @staticmethod
+    def _load(proj, xy, off, ring_cwa):
+        lonlat = xy.astype(float)
         X, Y = proj.fwd(lonlat[:, 1], lonlat[:, 0])
         X, Y = np.asarray(X, float), np.asarray(Y, float)
-        self.rings, self.ring_cwa, self.rbox, self.ll = [], [], [], []
-        self._json = self._place = None
+        rings, ll, rc, box = [], [], [], []
         for r in range(len(ring_cwa)):
             xs, ys = X[off[r]:off[r + 1]], Y[off[r]:off[r + 1]]
             if not np.isfinite(xs).all() or min(np.hypot(xs, ys)) > REACH_M:
@@ -151,12 +162,11 @@ class CWAMap:
             ring = np.stack([xs, ys], axis=1)
             if len(ring) > 1 and np.allclose(ring[0], ring[-1]):
                 ring = ring[:-1]
-            self.rings.append(ring)
-            self.ll.append(lonlat[off[r]:off[r + 1]])
-            self.ring_cwa.append(int(ring_cwa[r]))
-            self.rbox.append((xs.min(), xs.max(), ys.min(), ys.max()))
-        self.rbox = np.array(self.rbox, float).reshape(-1, 4)
-        self.ring_cwa = np.array(self.ring_cwa, int)
+            rings.append(ring)
+            ll.append(lonlat[off[r]:off[r + 1]])
+            rc.append(int(ring_cwa[r]))
+            box.append((xs.min(), xs.max(), ys.min(), ys.max()))
+        return rings, ll, np.array(rc, int), np.array(box, float).reshape(-1, 4)
         self.lat, self.lon = d["center"][:, 1].astype(float), d["center"][:, 0].astype(float)
         cx, cy = proj.fwd(d["center"][:, 1].astype(float), d["center"][:, 0].astype(float))
         self.center = np.stack([np.asarray(cx, float), np.asarray(cy, float)], axis=1)
@@ -164,18 +174,18 @@ class CWAMap:
     # ------------------------------------------------------------ lookups
     def locate(self, x: float, y: float):
         """The index of the CWA (x, y) is in, or None (outside the US or the loaded area)."""
-        b = self.rbox
+        b = self.erbox
         cand = np.nonzero((b[:, 0] <= x) & (x <= b[:, 1]) & (b[:, 2] <= y) & (y <= b[:, 3]))[0]
         inside = {}
         for r in cand:
-            ring = self.rings[r]
+            ring = self.erings[r]
             xs, ys = ring[:, 0], ring[:, 1]
             xs2, ys2 = np.roll(xs, -1), np.roll(ys, -1)
             cond = (ys > y) != (ys2 > y)
             with np.errstate(divide="ignore", invalid="ignore"):
                 xin = (xs2 - xs) * (y - ys) / (ys2 - ys) + xs
             if int(np.count_nonzero(cond & (x < xin))) % 2:
-                k = int(self.ring_cwa[r])
+                k = int(self.ering_cwa[r])
                 inside[k] = not inside.get(k, False)         # even-odd over a CWA's rings (holes)
         hits = [k for k, v in inside.items() if v]
         return hits[0] if hits else None
@@ -193,15 +203,15 @@ class CWAMap:
         total = abs(_area(clipper))
         x0, y0 = clipper.min(axis=0)
         x1, y1 = clipper.max(axis=0)
-        b = self.rbox
+        b = self.erbox
         cand = np.nonzero((b[:, 1] >= x0) & (b[:, 0] <= x1) & (b[:, 3] >= y0) & (b[:, 2] <= y1))[0]
         best = {}
         for r in cand:
-            piece = _clip(self.rings[r], clipper)
+            piece = _clip(self.erings[r], clipper)
             if len(piece) < 3:
                 continue
             a = abs(_area(piece))
-            k = int(self.ring_cwa[r])
+            k = int(self.ering_cwa[r])
             if a > best.get(k, (0.0, None))[0]:
                 best[k] = (a, piece)
         if not best:
