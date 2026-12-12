@@ -76,108 +76,23 @@ HAIL_SIZES = (0.50, 0.75, 0.88, 1.00, 1.25, 1.50, 1.75, 2.00, 2.50, 2.75, 3.00, 
 HAIL_WORDS = {0.50: "HALF INCH", 0.75: "PENNY", 0.88: "NICKEL", 1.00: "QUARTER", 1.25: "HALF DOLLAR",
               1.50: "PING PONG BALL", 1.75: "GOLF BALL", 2.00: "HEN EGG", 2.50: "TENNIS BALL", 2.75: "BASEBALL",
               3.00: "TEACUP", 4.00: "SOFTBALL", 4.25: "SOFTBALL", 4.50: "GRAPEFRUIT"}
-# ---------------------------------------------------------------- the reports' wording (more variety)
-DIR8 = ["NORTH", "NORTHEAST", "EAST", "SOUTHEAST", "SOUTH", "SOUTHWEST", "WEST", "NORTHWEST"]
+# the remarks' wording: report_words.py (phrase banks); _fmt fills their placeholders
+from .report_words import (DIR8, WIND, WIND_RURAL, WIND_PLAINS, WIND_PLAINS_RURAL, WIND_SOUTHEAST, TOWNISH, TOR_SEEN,
+                           TOR_TOWN, TOR_RURAL, TOR_TAIL, HAIL_LEAD, HAIL_MEAS, HAIL_SMALL, HAIL_BIG, HAIL_RURAL, TAIL,
+                           HRAIN_REM, FLOOD_MINOR, FLOOD_MOD, FLOOD_MAJOR)
 
-WIND = {   # tier (estimated mph) -> main lines, details; {in} = " IN TOWN" or "", {d} a diameter, {n} a count
-    1: (["LARGE TREE LIMBS DOWN{in}.", "SEVERAL {d} INCH DIAMETER TREE LIMBS DOWN{in}.",
-         "TREE LIMBS DOWN ACROSS THE ROAD.", "LARGE LIMBS DOWN ON A HOUSE.", "SMALL TREES AND LARGE LIMBS DOWN{in}.",
-         "A FEW TREES DOWN{in}.", "POWER LINE DOWN{in}."],
-        ["SOME SHINGLES BLOWN OFF.", "TRASH CANS AND OUTDOOR FURNITURE TOSSED.", "A FENCE BLOWN DOWN.",
-         "SCATTERED POWER OUTAGES.", "A SIGN BLOWN OVER.", "DEBRIS ON THE ROADWAY."]),
-    2: (["SEVERAL TREES AND POWER LINES DOWN{in}.", "TREES DOWN{in}. ONE ON A HOUSE.",
-         "A {d} INCH DIAMETER TREE UPROOTED.", "NUMEROUS LARGE LIMBS AND A FEW TREES DOWN{in}.",
-         "POWER POLES LEANING AND LINES DOWN{in}.", "TREE DOWN ON A VEHICLE.",
-         "SHINGLES AND SIDING TORN OFF SEVERAL HOMES{in}."],
-        ["A CARPORT DESTROYED.", "PART OF A BARN ROOF REMOVED.", "A TRAMPOLINE THROWN INTO A NEIGHBORS YARD.",
-         "POWER OUTAGES ACROSS TOWN.", "SEVERAL ROADS BLOCKED BY TREES.", "A STORAGE SHED DESTROYED.",
-         "BUSINESS SIGN DAMAGED.", "WINDOWS BLOWN OUT OF A BUSINESS."]),
-    3: (["NUMEROUS TREES AND POWER LINES DOWN{in}.", "LARGE TREES UPROOTED{in}. SEVERAL ON HOMES.",
-         "WIDESPREAD TREE DAMAGE{in}. MANY ROADS BLOCKED.", "SEVERAL POWER POLES SNAPPED{in}.",
-         "ROOF DAMAGE TO SEVERAL HOMES AND BUSINESSES{in}.", "SEMI TRUCK BLOWN OVER ON THE HIGHWAY.",
-         "MOBILE HOME ROLLED ONTO ITS SIDE."],
-        ["A BARN DESTROYED.", "METAL ROOFING WRAPPED AROUND POWER LINES.", "GARAGE DOOR BLOWN IN.",
-         "A CHURCH STEEPLE DAMAGED.", "TRAFFIC SIGNALS DOWN.", "MUCH OF TOWN WITHOUT POWER.",
-         "A GAS STATION CANOPY COLLAPSED.", "OUTBUILDINGS DESTROYED."]),
-    4: (["WIDESPREAD WIND DAMAGE{in}. NUMEROUS TREES SNAPPED.", "LARGE TREES SNAPPED AND UPROOTED THROUGHOUT TOWN.",
-         "ROOFS PEELED OFF SEVERAL HOMES{in}.", "NUMEROUS POWER POLES SNAPPED{in}.",
-         "METAL BUILDING DESTROYED. DEBRIS SCATTERED ACROSS FIELDS.", "SEVERAL MOBILE HOMES OVERTURNED{in}."],
-        ["A SEMI TRUCK OVERTURNED.", "TRAIN CARS BLOWN OVER ON THE TRACKS.", "A SCHOOL GYMNASIUM ROOF DAMAGED.",
-         "EXTENSIVE POWER OUTAGES.", "WALLS OF A WAREHOUSE COLLAPSED.", "HUNDREDS OF TREES DOWN."]),
-    5: (["EXTENSIVE STRAIGHT LINE WIND DAMAGE{in}.", "WIDESPREAD DESTRUCTION OF TREES AND POWER LINES{in}.",
-         "MANY HOMES WITH MAJOR ROOF DAMAGE{in}. LARGE TREES SNAPPED.",
-         "STRAIGHT LINE WIND DAMAGE ACROSS A WIDE SWATH{in}."],
-        ["HIGH TENSION POWER TOWERS DOWN.", "MOST OF THE TREES IN TOWN DAMAGED.", "SEVERAL BUSINESSES DESTROYED.",
-         "EMERGENCY CREWS STILL CLEARING ROADS.", "DAMAGE PATH SEVERAL MILES WIDE."]),
-}
-WIND_RURAL = ["AN IRRIGATION PIVOT OVERTURNED.", "HAY BALES ROLLED ACROSS A FIELD.", "A GRAIN BIN BLOWN OFF ITS PAD.",
-              "BARN DOORS BLOWN IN.", "FENCE LINES DOWN AND CATTLE LOOSE.", "POWER POLES DOWN ALONG A COUNTY ROAD."]
-WIND_PLAINS = ["DUST REDUCED VISIBILITY TO NEAR ZERO.", "BLOWING DUST AND DIRT."]
-WIND_PLAINS_RURAL = ["A CENTER PIVOT IRRIGATION SYSTEM FLIPPED.", "A GRAIN BIN CRUSHED.", "A WINDMILL BENT OVER."]
-TOWNISH = ("TOWN", "BUSINESS", "SCHOOL", "TRAFFIC", "GAS STATION", "NEIGHBOR", "WAREHOUSE", "MAIN STREET")
-WIND_SOUTHEAST = ["SEVERAL PINE TREES SNAPPED.", "A CHICKEN HOUSE DAMAGED.", "TREES DOWN ON SEVERAL VEHICLES.",
-                  "LARGE OAK TREE UPROOTED."]
 
-TOR_SEEN = {  # first sightings: weak / middling / strong, night, any
-    "weak": ["BRIEF TORNADO TOUCHDOWN IN AN OPEN FIELD.", "ROPE TORNADO OBSERVED.",
-             "FUNNEL BRIEFLY TOUCHED DOWN. DIRT AND DEBRIS KICKED UP.", "SMALL TORNADO OBSERVED UNDER THE WALL CLOUD.",
-             "BRIEF SPIN UP UNDER THE LEADING EDGE OF THE STORM.", "TORNADO ON THE GROUND. DUST WHIRL BENEATH A FUNNEL."],
-    "mid": ["CONE TORNADO ON THE GROUND.", "TORNADO ON THE GROUND WITH DEBRIS IN THE AIR.", "TORNADO CROSSING A ROAD.",
-            "STOVEPIPE TORNADO OBSERVED.", "TORNADO MOVING ACROSS OPEN COUNTRY. NO DAMAGE KNOWN YET.",
-            "TORNADO ON THE GROUND. TREES BEING SNAPPED.", "ELEPHANT TRUNK TORNADO ON THE GROUND."],
-    "strong": ["LARGE WEDGE TORNADO ON THE GROUND.", "LARGE AND DESTRUCTIVE TORNADO ON THE GROUND.",
-               "MULTIPLE VORTEX TORNADO ON THE GROUND.", "LARGE TORNADO WITH LOFTED DEBRIS. POWER FLASHES REPORTED.",
-               "VIOLENT TORNADO ON THE GROUND. LARGE DEBRIS CLOUD.", "HALF MILE WIDE TORNADO ON THE GROUND."],
-    "night": ["TORNADO CONFIRMED BY POWER FLASHES.", "TORNADO VISIBLE IN LIGHTNING.",
-              "DEBRIS SEEN IN LIGHTNING. TORNADO ON THE GROUND.", "TORNADO ON THE GROUND. SEEN BY STREET LIGHTS AND LIGHTNING."],
-    "wrapped": ["RAIN WRAPPED TORNADO. DIFFICULT TO SEE.", "TORNADO PARTIALLY HIDDEN IN RAIN.",
-                "TORNADO EMBEDDED IN HEAVY RAIN. DEBRIS IN THE AIR."],
-}
-TOR_TOWN = {   # damage in a town by EF: details
-    0: ["SHINGLES OFF ROOFS AND TREES DOWN", "TREE LIMBS DOWN AND MINOR ROOF DAMAGE", "A CARPORT DESTROYED AND FENCES DOWN",
-        "TRAMPOLINES AND OUTDOOR FURNITURE TOSSED", "GUTTERS AND SIDING TORN OFF HOMES"],
-    1: ["ROOF DAMAGE TO SEVERAL HOMES", "A MOBILE HOME ROLLED OVER", "SEVERAL TREES SNAPPED AND UPROOTED",
-        "GARAGE DOORS BLOWN IN", "BUSINESS SIGNS DESTROYED", "POWER POLES SNAPPED", "A METAL SHED DESTROYED"],
-    2: ["ROOFS REMOVED FROM SEVERAL HOMES", "MOBILE HOMES DESTROYED", "LARGE TREES SNAPPED", "A CHURCH HEAVILY DAMAGED",
-        "METAL BUILDINGS DESTROYED", "VEHICLES MOVED AND FLIPPED", "EXTERIOR WALLS DAMAGED ON SOME HOMES"],
-    3: ["SEVERAL HOMES DESTROYED", "EXTERIOR WALLS COLLAPSED ON WELL BUILT HOMES", "TREES DEBARKED",
-        "VEHICLES TOSSED", "A SCHOOL HEAVILY DAMAGED", "BUSINESSES ALONG MAIN STREET DESTROYED"],
-    4: ["MULTIPLE HOMES LEVELED", "A NEIGHBORHOOD DEVASTATED", "VEHICLES THROWN HUNDREDS OF YARDS",
-        "ONLY INTERIOR WALLS LEFT STANDING ON SOME HOMES", "TREES COMPLETELY DEBARKED"],
-    5: ["WELL BUILT HOMES SWEPT FROM THEIR FOUNDATIONS", "ENTIRE NEIGHBORHOODS LEVELED",
-        "CONCRETE BLOCK BUILDINGS LEVELED", "A NEIGHBORHOOD DEVASTATED"],
-}
-TOR_RURAL = {
-    0: ["TREES SNAPPED ALONG A NARROW PATH", "A FEW TREES AND A FENCE DOWN", "OUTBUILDING DAMAGED",
-        "CROPS FLATTENED IN A NARROW PATH"],
-    1: ["A BARN DESTROYED AT A FARMSTEAD", "POWER POLES SNAPPED ALONG A COUNTY ROAD", "A MOBILE HOME ROLLED",
-        "TREES SNAPPED IN A SHELTERBELT", "A MACHINE SHED DESTROYED"],
-    2: ["OUTBUILDINGS DESTROYED AND A HOME UNROOFED", "HIGH TENSION POWER LINES DOWN", "A HOME LOST ITS ROOF",
-        "LARGE TREES SNAPPED AND A BARN SWEPT AWAY", "A CHICKEN HOUSE DESTROYED"],
-    3: ["A HOME DESTROYED. TREES DEBARKED", "A FARMSTEAD DESTROYED", "A CHURCH DESTROYED IN THE COUNTRY",
-        "TRANSMISSION TOWERS DOWN"],
-    4: ["A HOME SWEPT AWAY", "HOMES SWEPT AWAY BY A VIOLENT TORNADO", "GROUND SCOURING AND DEBARKED TREES"],
-}
-TOR_TAIL = ["EMERGENCY CREWS RESPONDING.", "ROADS BLOCKED BY DEBRIS.", "GAS LEAKS REPORTED.", "POWER OUT ACROSS THE AREA.",
-            "SEARCH AND RESCUE UNDER WAY."]
+class _Blank(dict):
+    def __missing__(self, key):            # an unknown placeholder in a phrase: left out, never an error
+        return ""
 
-HAIL_LEAD = ["{w} SIZE HAIL.", "HAIL UP TO {w} SIZE.", "{w} SIZED HAIL REPORTED.", "{s} INCH HAIL.",
-             "{w} SIZE HAIL FELL FOR SEVERAL MINUTES.", "HAIL TO {w} SIZE{in}.", "PEA TO {w} SIZE HAIL."]
-HAIL_MEAS = ["MEASURED {s} INCH HAIL.", "LARGEST STONE MEASURED {s} INCHES.", "MEASURED {s} INCH HAILSTONE.",
-             "HAIL MEASURED AT {s} INCHES WITH A RULER."]
-HAIL_SMALL = ["HAIL LASTED {n} MINUTES.", "GROUND COVERED WITH HAIL.", "MOSTLY SMALLER HAIL MIXED IN.",
-              "WIND DRIVEN HAIL.", "HAIL STRIPPED LEAVES FROM TREES.", "HAIL ACCUMULATING ON ROADS.",
-              "HAIL WITH HEAVY RAIN.", "HAIL BOUNCING OFF THE STREETS."]
-HAIL_BIG = ["WINDSHIELDS BROKEN.", "DENTS IN VEHICLES AND DAMAGED SIDING.", "WINDOWS BROKEN ON THE WEST SIDE OF HOMES.",
-            "SKYLIGHTS BROKEN.", "ROOF DAMAGE REPORTED.", "HOLES IN VINYL SIDING.", "HAIL DAMAGE TO CARS IN A DEALERSHIP LOT."]
-HAIL_RURAL = ["CROP DAMAGE REPORTED.", "HAIL SHREDDED A CORN FIELD.", "HAIL DRIFTS ALONG A COUNTY ROAD."]
-TAIL = {
-    "PUBLIC": ["RELAYED BY SOCIAL MEDIA.", "PHOTO VIA SOCIAL MEDIA.", "TIME ESTIMATED FROM RADAR.", "DELAYED REPORT."],
-    "AMATEUR RADIO": ["REPORT RELAYED BY AMATEUR RADIO NET.", "VIA SKYWARN NET."],
-    "LAW ENFORCEMENT": ["TIME ESTIMATED FROM RADAR.", "VIA 911 DISPATCH.", "REPORTED BY COUNTY SHERIFF."],
-    "EMERGENCY MNGR": ["TIME ESTIMATED FROM RADAR.", "COUNTY ROAD CREWS CLEARING DEBRIS.", "DAMAGE ASSESSMENT ONGOING."],
-    "TRAINED SPOTTER": ["SPOTTER ESTIMATE.", ""],
-}
+
+def _fmt(phrase: str, **kw) -> str:
+    try:
+        return phrase.format_map(_Blank(kw))
+    except (ValueError, IndexError):       # a stray brace
+        return phrase.replace("{", "").replace("}", "")
+
 
 ICON = {"TOR": 1, "HAIL": 2, "HAILSIG": 3, "WDMG": 4, "WGST": 5, "WSIG": 6, "FFLD": 7, "HRAIN": 8}
 
@@ -546,13 +461,13 @@ class StormReports:
         measured = source == "TRAINED SPOTTER" and self._rng.random() < 0.5
         word = "MARBLE" if size < 0.75 else HAIL_WORDS[size]
         kw = dict(w=word, s=f"{size:.2f}", n=self._rng.randint(2, 15), **{"in": f" IN {town.upper()}" if town else ""})
-        rem = [self._rng.choice(HAIL_MEAS if measured else HAIL_LEAD).format(**kw)]
+        rem = [_fmt(self._rng.choice(HAIL_MEAS if measured else HAIL_LEAD), **kw)]
         if size >= 1.75 and self._rng.random() < 0.55:
-            rem.append(self._rng.choice(HAIL_BIG))
+            rem.append(_fmt(self._rng.choice(HAIL_BIG), **kw))
         elif self._rng.random() < 0.4:
-            rem.append(self._rng.choice(HAIL_SMALL).format(**kw))
+            rem.append(_fmt(self._rng.choice(HAIL_SMALL), **kw))
         if town is None and self._rng.random() < 0.3:
-            rem.append(self._rng.choice(HAIL_RURAL))
+            rem.append(_fmt(self._rng.choice(HAIL_RURAL), **kw))
         if not measured:
             rem.append(self._tail(source, 0.4, hail=True))
         self._make("HAIL", t_ev, t_end + self._delay(source), x, y, size, f"{'M' if measured else 'E'}{size:.2f} INCH",
@@ -572,18 +487,18 @@ class StormReports:
         kw = {"in": f" IN {town.upper()}" if town else "",
               "d": self._rng.choice({1: (4, 6, 8), 2: (8, 10, 12, 14), 3: (12, 18, 24), 4: (18, 24, 30),
                                      5: (24, 30, 36)}[tier]), "n": self._rng.randint(3, 12)}
-        rem = [self._rng.choice(leads).format(**kw)]
+        rem = [_fmt(self._rng.choice(leads), **kw)]
         pool = details + ([s for s in WIND[tier - 1][1] if town or not any(w in s for w in TOWNISH)]
                           if tier > 1 else [])
         for d in self._rng.sample(pool, min(len(pool), 1 + (tier >= 3 and self._rng.random() < 0.4))):
             if self._rng.random() < 0.65:
-                rem.append(d)
+                rem.append(_fmt(d, **kw))
         region = self._region(x, y)
         if self._rng.random() < 0.3:
             extra = (WIND_PLAINS if region == "plains" else WIND_SOUTHEAST if region == "southeast" else []) + \
                 ((WIND_RURAL + (WIND_PLAINS_RURAL if region == "plains" else [])) if town is None else [])
             if extra:
-                rem.append(self._rng.choice(extra))
+                rem.append(_fmt(self._rng.choice(extra), **kw))
         side = self._side(x, y, home)
         if town and side and side != "CENTRAL" and self._rng.random() < 0.3:
             rem.append(f"DAMAGE MAINLY ON THE {side} SIDE OF TOWN.")
@@ -787,9 +702,9 @@ class StormReports:
                     src = self._source("HRAIN")
                     a, rr = self._rng.uniform(0, 2 * math.pi), self._rng.uniform(0.0, 0.8) * float(T["r"][k])
                     x, y = T["x"][k] + rr * math.sin(a), T["y"][k] + rr * math.cos(a)
-                    self._make("HRAIN", t, t + self._delay(src), x, y, round(tot, 2), f"M{tot:.2f} INCH", src, home=(float(T["x"][k]), float(T["y"][k])), remarks=
-                               self._rng.choice(["STORM TOTAL RAINFALL SO FAR.", "RAIN GAUGE STORM TOTAL.",
-                                                 f"{h1:.2f} INCHES IN THE LAST HOUR."]))
+                    self._make("HRAIN", t, t + self._delay(src), x, y, round(tot, 2), f"M{tot:.2f} INCH", src,
+                               _fmt(self._rng.choice(HRAIN_REM), h1=f"{h1:.2f}", town=T["name"][k].upper()),
+                               home=(float(T["x"][k]), float(T["y"][k])))
 
     def _observer(self, k: int) -> bool:
         """Whether a town has a rain observer (a fixed draw per town: ~40 % of towns of 300+)."""
@@ -803,16 +718,8 @@ class StormReports:
         src = self._source("FFLD")
         town = T["name"][k].upper()
         heavy = max(h1, h3 / 1.5)
-        if heavy < 2.5:
-            rem = self._rng.choice([f"WATER OVER ROADWAYS IN {town}.", f"SEVERAL STREETS FLOODED IN {town}.",
-                                    "WATER OVER THE ROAD AT A LOW WATER CROSSING."])
-        elif heavy < 3.5:
-            rem = self._rng.choice([f"SEVERAL ROADS CLOSED DUE TO FLASH FLOODING IN {town}.",
-                                    "CREEK OUT OF ITS BANKS. ROADS CLOSED.", "VEHICLE STALLED IN FLOOD WATERS."])
-        else:
-            rem = self._rng.choice([f"WATER ENTERING HOMES IN {town}. WATER RESCUES UNDER WAY.",
-                                    "MAJOR FLASH FLOODING. CARS SWEPT OFF A ROAD.",
-                                    f"FLASH FLOOD EMERGENCY CONDITIONS IN {town}. MULTIPLE WATER RESCUES."])
+        bank = FLOOD_MINOR if heavy < 2.5 else FLOOD_MOD if heavy < 3.5 else FLOOD_MAJOR
+        rem = _fmt(self._rng.choice(bank), town=town, h1=f"{h1:.2f}")
         if src == "TRAINED SPOTTER":
             rem += f" {h1:.2f} INCHES OF RAIN IN THE PAST HOUR."
         a, rr = self._rng.uniform(0, 2 * math.pi), self._rng.uniform(0.0, 0.7) * float(T["r"][k])

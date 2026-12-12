@@ -7,13 +7,16 @@ FFG comes from the River Forecast Centers each day, so the run makes its own on 
 * a regional base (1 h): ~1.9" on the Plains and in the Midwest, up to ~2.7" on the humid Gulf Coast and in the
   Southeast, ~1.6" in the Appalachians and the Northeast, ~1.0" in the arid West
 * lower over cities (land cover urban: x0.65) and on slopes (terrain: steeper runs off faster)
-* lower with wetter soil (Physics tab soil moisture) and as the run's own rain soaks the ground (rain that fell
-  more than 6 hours ago lowers it further)
+* lower with wetter soil (Physics tab soil moisture) and a little lower for rain that soaked the ground 6-24
+  hours before (8 % an inch, at most 25 %; rain older than a day has drained)
 * 3 h guidance = 1.35 x the 1 h, 6 h = 1.65 x (the usual ratios); none over water
 
 Every FLOOD_EVERY s of model time the run's rain over the last 1, 3 and 6 hours (snapshots of sim.rain) is set
 against it (the ratio R = the largest of rain / guidance over the three windows) and its current rate:
 
+* Flash flooding is about how fast it falls: the 1 h and 3 h windows decide, the 6 h one only with intense rain in
+  the last hour (A1 at 60 %+ of the 1 h guidance and 1"+ an hour falling).  The same rain spread over a day is
+  not a flash flood.
 * Flash Flood Warning: R >= 1 with heavy rain still falling (RATE_FFW in/h), two looks in a row; a polygon round the
   area (not along a storm's path), 3 h (4 h considerable).  Damage threat CONSIDERABLE at R >= 2 (or 3"+ in an hour,
   or observed flooding at R >= 1.5); a FLASH FLOOD EMERGENCY (CATASTROPHIC) at R >= 3.5 over a town of 2500+
@@ -22,8 +25,8 @@ against it (the ratio R = the largest of rain / guidance over the three windows)
   falling near its end: a new warning replaces it.
 * Flood Advisory: minor urban and small-stream flooding, 0.6 <= R < 1 with 1"+ an hour falling over a town; 90 min.
   A flash flood warning over it ends it.
-* Flood Warning (areal): long-duration rain, 12 h of it at 1.5x the 6 h guidance or more with rain still falling
-  outside any flash flood warning; 6 h.  River flood warnings are not made (no rivers in the model).
+* Flood Warning (areal): long-duration rain, 12 h of it at 1.5x the 6 h guidance or more with moderate rain still
+  falling (a quarter inch an hour, and the last 3 h at 40 % of their guidance) outside any flash flood warning; 6 h.  River flood warnings are not made (no rivers in the model).
 
 The products join the run's warnings (warnings_auto.WarningCenter.floods): the map, the Warnings window, the files
 in the run's warnings folder and the warnings.txt placefile.
@@ -39,12 +42,15 @@ MM_IN = 25.4
 FLOOD_EVERY = 300.0        # s of model time between looks
 SNAP_EVERY = 600.0         # s between rain snapshots
 CELL = 2000.0              # m: the guidance's and the checks' cells
-RATE_FFW = 0.5             # in/h still falling for a new flash flood warning
+RATE_FFW = 0.75            # in/h still falling for a new flash flood warning
 RATE_FA = 1.0              # in/h for a flood advisory
 PERSIST = 2                # looks in a row before a product
 MATCH = 15000.0            # m: the same flooding area from one look to the next
 BUF = 4000.0               # m round the flooding cells
 MIN_CELLS = 2
+MAX_SPAN = 40000.0         # m: a flooding area wider than this is warned in pieces (FFWs are county-sized)
+PIECE = 30000.0            # m: the pieces' size
+STREAK_W = 6000.0          # m: narrower than this and 4x as long: a seam (_streak)
 FFW_MIN = 180.0
 FA_MIN = 90.0
 FLW_MIN = 360.0
@@ -192,15 +198,18 @@ class FloodCenter:
         if not math.isfinite(f1):
             return math.inf, math.inf, math.inf
         older = self._older_in(key, j, i)
-        f1 *= float(np.clip(1.0 - 0.15 * older, 0.55, 1.0))
+        f1 *= float(np.clip(1.0 - 0.08 * older, 0.75, 1.0))
         return f1, 1.35 * f1, 1.65 * f1
 
     def _older_in(self, key, j, i) -> float:
         store = getattr(self.sim, "rain", None)
         if store is None or key not in store.acc or not self.snaps:
             return 0.0
-        old = self._at(self.snaps[-1][0] - 6 * 3600.0, key)
-        return 0.0 if old is None else float(old[j, i]) / MM_IN
+        t = self.snaps[-1][0]
+        a6, a24 = self._at(t - 6 * 3600.0, key), self._at(t - 24 * 3600.0, key)
+        if a6 is None:
+            return 0.0
+        return max(float(a6[j, i]) - (float(a24[j, i]) if a24 is not None else 0.0), 0.0) / MM_IN
 
     # ------------------------------------------------------------ the rain's history
     def _at(self, tau: float, key):
@@ -292,39 +301,69 @@ class FloodCenter:
                     A["rate"][sl] = a - (old if old is not None else 0.0)
                     rate_dt = t - prev_t
                 F1[sl] = self._guidance(key, c)
-                old6 = self._at(t - 6 * 3600.0, key)
-                if old6 is not None:
-                    OLD[sl] = old6
+                old6, old24 = self._at(t - 6 * 3600.0, key), self._at(t - 24 * 3600.0, key)
+                if old6 is not None:                       # rain 6-24 h ago (older has drained away)
+                    OLD[sl] = old6 - (old24 if old24 is not None else 0.0)
         if rate_dt is None or rate_dt <= 0:
             return
         for k in A:
             A[k] = np.maximum(A[k], 0.0) / MM_IN
-        OLD = OLD / MM_IN
+        OLD = np.maximum(OLD, 0.0) / MM_IN
         rate = A["rate"] * 3600.0 / rate_dt
-        f1 = F1 * self._soil() * np.clip(1.0 - 0.15 * OLD, 0.55, 1.0)
+        f1 = F1 * self._soil() * np.clip(1.0 - 0.08 * OLD, 0.75, 1.0)
         with np.errstate(invalid="ignore", divide="ignore"):
-            R = np.nan_to_num(np.maximum.reduce([A["1"] / f1, A["3"] / (1.35 * f1), A["6"] / (1.65 * f1)]),
-                              nan=0.0, posinf=0.0)
+            r1 = np.nan_to_num(A["1"] / f1, nan=0.0, posinf=0.0)
+            r3 = np.nan_to_num(A["3"] / (1.35 * f1), nan=0.0, posinf=0.0)
+            r6 = np.nan_to_num(A["6"] / (1.65 * f1), nan=0.0, posinf=0.0)
+            r3_now = r3
             R12 = np.nan_to_num(A["12"] / (1.65 * f1), nan=0.0, posinf=0.0)
+        # flash flooding is about rate: the 6 h window only counts with intense rain in the last hour
+        intense = (r1 >= 0.6) & (rate >= 1.0)
+        R = np.maximum(np.maximum(r1, r3), np.where(intense, r6, 0.0))
         X = (ti0 * TRACK_TILE + (np.arange(W) + 0.5) * c) * dx
         Y = (tj0 * TRACK_TILE + (np.arange(H) + 0.5) * c) * dx
         grid = dict(R=R, rate=rate, A1=A["1"], A3=A["3"], A6=A["6"], A12=A["12"], X=X, Y=Y)
         self._products(t, grid, "FFW", (R >= 1.0) & (rate >= RATE_FFW))
         self._products(t, grid, "FA", (R >= 0.6) & (R < 1.0) & (rate >= RATE_FA))
-        self._products(t, grid, "FLW", (R12 >= 1.5) & (rate >= 0.1) & (R < 1.0))
+        self._products(t, grid, "FLW", (R12 >= 1.5) & (rate >= 0.25) & (r3_now >= 0.4) & (R < 1.0))
 
     # ------------------------------------------------------------ products
     def _products(self, t: float, g: dict, kind: str, mask: np.ndarray) -> None:
         wc = self.sim.warnings
+        mask = _opening(mask)                  # one-cell-wide streaks are not flooding areas (rain seams)
         lab, nlab = _label(mask)
         seen = []
+        XX, YY = np.meshgrid(g["X"], g["Y"])
+        # cells an active product of this kind or above already covers are not warned again
+        cover = np.zeros(mask.shape, bool)
+        for w in wc.floods:
+            if w["active"] and RANKF[w["kind"]] >= RANKF[kind]:
+                cover |= _inside_many(w["poly"], XX, YY)
+        groups = []
         for k in range(1, nlab + 1):
             m = (lab == k) & mask
             if int(m.sum()) < MIN_CELLS:
                 continue
             jj, ii = np.nonzero(m)
             xs, ys = g["X"][ii], g["Y"][jj]
+            if max(np.ptp(xs), np.ptp(ys)) <= MAX_SPAN:
+                groups.append((jj, ii))
+                continue
+            # a big area: county-sized pieces
+            bx = np.floor((xs - xs.min()) / PIECE).astype(int)
+            by = np.floor((ys - ys.min()) / PIECE).astype(int)
+            for key in set(zip(bx.tolist(), by.tolist())):
+                sel = (bx == key[0]) & (by == key[1])
+                if int(sel.sum()) >= MIN_CELLS:
+                    groups.append((jj[sel], ii[sel]))
+        for jj, ii in groups:
+            if _streak(g["X"][ii], g["Y"][jj]):
+                continue                               # long and a few km wide: a rain seam, not a flood
+            m = np.zeros(mask.shape, bool)
+            m[jj, ii] = True
+            xs, ys = g["X"][ii], g["Y"][jj]
             cx, cy = float(xs.mean()), float(ys.mean())
+            fresh = m & ~cover
             if kind == "FA" and not self._has_town(xs, ys):
                 continue                                       # an advisory is for towns' streets and ditches
             seen.append((cx, cy))
@@ -348,6 +387,11 @@ class FloodCenter:
                         self._issue(kind, sorted(set(tags) | {"extended"}), _polygon(xs, ys), stats, t, replaces=w,
                                     obs=obs)
                 continue
+            if int(fresh.sum()) < MIN_CELLS:
+                continue                               # already warned
+            jf, if_ = np.nonzero(fresh)
+            xs, ys = g["X"][if_], g["Y"][jf]
+            cx, cy = float(xs.mean()), float(ys.mean())
             # persistence
             p = next((p for p in self._pending if p["kind"] == kind and math.hypot(p["x"] - cx, p["y"] - cy) < MATCH),
                      None)
@@ -612,6 +656,45 @@ def _label(mask: np.ndarray):
         m = cp.asarray(mask)
         lab, n = nd.label(nd.binary_dilation(m), structure=cp.ones((3, 3)))
         return cp.asnumpy(lab), int(n)
+
+
+def _streak(xs: np.ndarray, ys: np.ndarray) -> bool:
+    """A long, narrow line of cells (under STREAK_W across, 4+ times longer than wide): the kind of straight seam
+    the rain totals can get along a grid's edge, which no real flash flood looks like."""
+    if len(xs) < 4:
+        return False
+    c = np.cov(np.stack([xs, ys]))
+    lo, hi = np.sqrt(np.maximum(np.linalg.eigvalsh(c), 0.0))
+    width, length = 3.46 * lo + CELL, 3.46 * hi + CELL
+    return width < STREAK_W and length > 4.0 * width
+
+
+def _opening(mask: np.ndarray) -> np.ndarray:
+    """The mask without features one cell wide (a 2x2 opening)."""
+    if not mask.any():
+        return mask
+    try:
+        from scipy import ndimage as nd
+        return nd.binary_opening(mask, structure=np.ones((2, 2)))
+    except ImportError:
+        import cupy as cp
+        from cupyx.scipy import ndimage as nd
+        return cp.asnumpy(nd.binary_opening(cp.asarray(mask), structure=cp.ones((2, 2))))
+
+
+def _inside_many(poly, X: np.ndarray, Y: np.ndarray) -> np.ndarray:
+    """Which of the points (arrays) lie inside the polygon (ray casting, vectorised)."""
+    P = np.asarray(poly, float)
+    inside = np.zeros(X.shape, bool)
+    n = len(P)
+    for k in range(n):
+        x1, y1 = P[k]
+        x2, y2 = P[(k + 1) % n]
+        cond = (y1 > Y) != (y2 > Y)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            xin = (x2 - x1) * (Y - y1) / (y2 - y1) + x1
+        inside ^= cond & (X < xin)
+    return inside
 
 
 def _inside(poly, x: float, y: float) -> bool:
